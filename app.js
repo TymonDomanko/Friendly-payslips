@@ -1,4 +1,5 @@
 import { parsePayslipText, validate, shiftsOf, friendlyType } from './parser.js';
+import { analyse, blocks } from './analysis.js';
 
 const $ = (s) => document.querySelector(s);
 const app = $('#app');
@@ -112,25 +113,54 @@ function shiftRow(s, showDate) {
     <div class="t">${showDate ? esc(dShort(s.start)) + ' · ' : ''}${hm(s.start)} – ${hm(s.end)}${s.end.slice(0, 10) !== s.start.slice(0, 10) ? ' <span class="mute sm">(+1 day)</span>' : ''}${badge(s)}</div>
     <div class="pay num">${$$(s.pay)}</div>
     <div class="meta">${hrs(s.hours)} @ ${$$(s.rate)}/h · ${esc(s.code)}${s.role ? ' · ' + esc(s.role.split(' - ')[0]) : ''}</div>
+    ${s.why ? `<div class="why">${esc(s.why)}</div>` : ''}
+    ${(s.flags || []).map((f) => `<div class="why warn">⚠ ${esc(f.title)}</div>`).join('')}
+  </div>`;
+}
+
+const wd = (iso) => dt(iso, { weekday: 'short' });
+const nextDay = (iso) => new Date(Date.parse(iso.slice(0, 10) + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+// A block crosses midnight if it runs past 00:00 (ending exactly at 00:00 stays on its own day).
+const crossesMidnight = (b) => b.end.slice(0, 10) > b.start.slice(0, 10) && !(b.end.slice(0, 10) === nextDay(b.start) && b.end.slice(11) === '00:00');
+
+function overnightRow(b) {
+  const pay = b.shifts.reduce((a, s) => a + (s.pay || 0), 0);
+  const seg = (s) => `<div class="seg-row">
+    <span>${s.start.slice(0, 10) !== b.start.slice(0, 10) ? `<b>${esc(wd(s.start))}</b> ` : ''}${hm(s.start)} – ${hm(s.end)}${badge(s)}</span>
+    <span class="num mute">${hrs(s.hours)} @ ${$$(s.rate)} · ${$$(s.pay)}</span>
+    ${s.why ? `<div class="why">${esc(s.why)}</div>` : ''}
+    ${(s.flags || []).map((f) => `<div class="why warn">⚠ ${esc(f.title)}</div>`).join('')}
+  </div>`;
+  return `<div class="shift overnight">
+    <div class="t">🌙 ${hm(b.start)} <span class="mute">${esc(wd(b.start))}</span> → ${hm(b.end)} <span class="mute">${esc(wd(b.end))}</span><span class="badge mn">Overnight</span></div>
+    <div class="pay num">${$$(pay)}</div>
+    <div class="meta">${hrs(b.hours)} worked through midnight · ${esc(b.shifts[0].code)}</div>
+    <div class="segs">${b.shifts.map(seg).join('')}</div>
   </div>`;
 }
 
 function dayCards(shifts, showWeekday = true) {
+  // Join pieces that run back-to-back (e.g. Sat 21:30-00:00 + Sun 00:00-02:00) so overnight work shows once, under the day it started.
   const days = new Map();
-  for (const s of shifts) { const d = s.start.slice(0, 10); (days.get(d) || days.set(d, []).get(d)).push(s); }
-  return [...days].map(([d, ss]) => {
-    const h = ss.reduce((a, s) => a + s.hours, 0), p = ss.reduce((a, s) => a + (s.pay || 0), 0);
-    return `<div class="card day"><div class="dayhead"><span>${esc(showWeekday ? dDay(d) : dShort(d))}</span><span class="num"><small>${hrs(h)} · </small>${$$(p)}</span></div>${ss.map((s) => shiftRow(s)).join('')}</div>`;
+  for (const b of blocks(shifts, 0.5)) { const d = b.start.slice(0, 10); (days.get(d) || days.set(d, []).get(d)).push(b); }
+  return [...days].sort((x, y) => x[0].localeCompare(y[0])).map(([d, bs]) => {
+    const all = bs.flatMap((b) => b.shifts);
+    const h = all.reduce((a, s) => a + s.hours, 0), p = all.reduce((a, s) => a + (s.pay || 0), 0);
+    const rows = bs.map((b) => (crossesMidnight(b) ? overnightRow(b) : b.shifts.map((s) => shiftRow(s)).join(''))).join('');
+    const ov = bs.some(crossesMidnight);
+    return `<div class="card day"><div class="dayhead"><span>${esc(showWeekday ? dDay(d) : dShort(d))}${ov ? ' <small>· into ' + esc(wd(nextDay(d))) + '</small>' : ''}</span><span class="num"><small>${hrs(h)} · </small>${$$(p)}</span></div>${rows}</div>`;
   }).join('');
 }
 
 // ---------- views ----------
 function viewList() {
-  const list = sorted(load());
-  const items = list.map((p) => `<a class="card" href="#/p/${encodeURIComponent(p.id)}">
+  const stored = load();
+  const list = sorted(stored);
+  const items = list.map((p) => { const w = analyse(p, stored).flags.filter((f) => f.level === 'warn').length; return `<a class="card" href="#/p/${encodeURIComponent(p.id)}">
     <div class="row"><b>${esc(dShort(p.periodStart))} – ${esc(dShort(p.periodEnd))}</b><span class="num"><b>${$$(p.net)}</b> <span class="mute sm">net</span></span></div>
     <div class="row mute sm"><span>${esc(p.employer)} · paid ${p.datePaid ? esc(dShort(p.datePaid)) : '–'}</span><span class="num">${hrs(p.hoursPaid)} · ${$$(p.gross)} gross</span></div>
-  </a>`).join('');
+    ${w ? `<div class="sm warnline">⚠ ${w} thing${w > 1 ? 's' : ''} to check</div>` : ''}
+  </a>`; }).join('');
   app.innerHTML = `
     <div class="drop" id="drop"><p><b>Share a payslip PDF here</b><br><span class="mute sm">From Employment Hero tap <b>Share</b> and pick Friendly Payslips, or choose a file.</span></p>
       <button class="btn" id="pick">Choose payslip PDF</button>
@@ -138,20 +168,60 @@ function viewList() {
         <textarea id="paste" placeholder="Select all on the payslip preview, copy and paste here"></textarea>
         <button class="btn ghost" id="pastego">Read pasted text</button></details></div>
     ${items || '<div class="empty">No payslips yet.</div>'}
+    <div class="card"><div class="row"><div><b>Backup</b><div class="mute sm">Save all payslips to a file, or restore them on another device.</div></div>
+      <span style="display:flex;gap:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore</button></span></div></div>
     <p class="privacy">Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
   $('#pick').onclick = () => $('#file').click();
   $('#pastego').onclick = () => { try { const p = importText($('#paste').value); toast('Added payslip'); location.hash = '#/p/' + encodeURIComponent(p.id); } catch (e) { toast(e.message); } };
+  $('#bk').onclick = backup;
+  $('#rs').onclick = () => $('#restore').click();
   const drop = $('#drop');
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); importFiles([...e.dataTransfer.files]); };
 }
 
+function backup() {
+  const list = load();
+  if (!list.length) return toast('Nothing to back up yet');
+  const blob = new Blob([JSON.stringify({ app: 'friendly-payslips', version: 1, payslips: list }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `payslips-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  toast(`Backed up ${list.length} payslip${list.length > 1 ? 's' : ''}`);
+}
+
+async function restore(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    const incoming = data && data.app === 'friendly-payslips' && Array.isArray(data.payslips) ? data.payslips : null;
+    if (!incoming) throw new Error('not a backup');
+    const good = incoming.filter((p) => p && p.id && p.periodStart && p.periodEnd && Array.isArray(p.earnings) && Array.isArray(p.taxes) && Array.isArray(p.supers));
+    if (!good.length) throw new Error('no payslips');
+    const ids = new Set(good.map((p) => p.id));
+    save([...load().filter((p) => !ids.has(p.id)), ...good]);
+    toast(`Restored ${good.length} payslip${good.length > 1 ? 's' : ''}`);
+    render();
+  } catch { toast("That file isn't a Friendly Payslips backup"); }
+}
+
+function checksCard(flags, n, rules) {
+  if (!n) return '';
+  const basis = `<p class="mute sm">Checked against the ${esc(rules.basis)}. Pay above these is fine. A flag means worth a look, not definitely wrong. Public holidays aren't checked.</p>`;
+  if (!rules.applies) return `<div class="card sm mute">Overtime checks only cover casual staff under the Live Performance Award, so this payslip wasn't checked.</div>`;
+  const warns = flags.filter((f) => f.level === 'warn').length;
+  const card = (f) => `<div class="card flag ${f.level}"><b>${f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div></div>`;
+  const ok = warns ? '' : `<div class="card sm"><b>✓ Nothing looks off.</b> Hours, overtime, Sunday and midnight-7am rates all meet the guidelines.</div>`;
+  const head = warns ? `${warns} thing${warns > 1 ? 's' : ''} to check` : flags.length ? 'Notes' : '';
+  return `${ok}${head ? `<h2>${head}</h2>` : ''}${flags.map(card).join('')}${basis}`;
+}
+
 let mode = 'day';
 function viewDetail(id) {
   const p = load().find((x) => x.id === id);
   if (!p) { app.innerHTML = '<a class="back" href="#/">‹ Back</a><div class="empty">Payslip not found.</div>'; return; }
-  const shifts = shiftsOf(p);
+  const { shifts, flags, rules } = analyse(p, load());
   const tax = p.taxes.reduce((a, t) => a + t.amount, 0);
   const sup = p.supers.reduce((a, t) => a + t.amount, 0) || p.superPaid;
   const body = mode === 'day'
@@ -171,6 +241,7 @@ function viewDetail(id) {
       <div class="stat"><b>${$$(sup)}</b><span>Super</span></div>
     </div>
     ${p.baseRate ? `<div class="card sm">Base rate <b>${$$(p.baseRate)}/h</b>${p.loading ? ` (incl. ${$$(p.loading)} casual loading)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>` : ''}
+    ${checksCard(flags, shifts.length, rules)}
     <div class="seg"><button data-m="day" class="${mode === 'day' ? 'on' : ''}">By day</button><button data-m="type" class="${mode === 'type' ? 'on' : ''}">By pay type</button></div>
     ${body}
     <p class="mute sm">Per-shift pay is hours × rate, so it may differ from the payslip by a few cents.</p>
@@ -208,6 +279,7 @@ function render() {
 }
 
 $('#file').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };
+$('#restore').onchange = (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; };
 window.addEventListener('hashchange', render);
 window.__app = { importText, render, pdfToText };
 
