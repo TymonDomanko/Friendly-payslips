@@ -29,3 +29,9 @@ Static files, no build. `python3 -m http.server` for local use. Sharing from oth
 - Drop a payslip PDF anywhere on the window, or paste it (Ctrl/Cmd+V) from the clipboard; pasted payslip text is also read.
 - Wide screens show payslips and days in two columns.
 - On a payslip: ← / → move to the older or newer payslip, Esc goes back to the list, and Print gives a clean page with every explanation expanded.
+
+## Tablets
+- From 700px wide (most tablets, portrait or landscape) payslips and days show in two columns.
+- On a payslip, swipe left or right for the older or newer payslip (a hardware keyboard's arrow keys work too).
+- On touch screens buttons and tabs are at least 44px tall, hover highlights are skipped, and content stays clear of rounded corners in landscape.
+- iPad: Safari has no share target, so use Save to Files then Choose payslip PDF (see iPhone above). Android tablets can Share straight in once installed.
