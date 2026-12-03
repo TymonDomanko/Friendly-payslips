@@ -5,6 +5,7 @@ Share an Employment Hero payslip PDF to this app and get a readable, date-sorted
 - Everything runs in the browser; payslips are parsed locally (pdf.js) and stored in `localStorage`. Nothing is uploaded.
 - Installable PWA with a Web Share Target: once installed on Android (Chrome), tap **Share** in Employment Hero's payslip preview and choose *Friendly Payslips*.
 - Backup: the Payslips page has Back up / Restore buttons (JSON file) for moving payslips between devices or surviving cleared browser data.
+- Checks: each overtime/penalty shift gets a "why" note, and shifts that break the pattern on your own payslips (e.g. 10 ordinary hours in a day, 3h at x1.5 before the step to x2, a weekday paid differently to your other payslips) are flagged. It learns the pattern from your payslips and doesn't know your award, so a flag means worth a look.
 - Fallbacks: choose a PDF manually, or paste the payslip text.
 
 ## Run / host

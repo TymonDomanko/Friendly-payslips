@@ -47,3 +47,8 @@ tr.tot td{font-weight:700}
 .empty{text-align:center;color:var(--mute);padding:20px}
 .privacy{font-size:12px;color:var(--mute);text-align:center;margin-top:24px}
 @media print{.top,.drop,.seg,.btn,#toast{display:none}body{background:#fff}}
+
+.why{grid-column:1/-1;font-size:13px;background:var(--t0);border-radius:8px;padding:5px 9px;margin-top:2px}
+.why.warn,.flag.warn{background:var(--t1);color:var(--ink)}
+.flag{border-left:4px solid var(--mute)}.flag.warn{border-left-color:var(--warn)}
+.warnline{color:var(--warn);font-weight:600;margin-top:4px}

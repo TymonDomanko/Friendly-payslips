@@ -1,4 +1,5 @@
 import { parsePayslipText, validate, shiftsOf, friendlyType } from './parser.js';
+import { analyse } from './analysis.js';
 
 const $ = (s) => document.querySelector(s);
 const app = $('#app');
@@ -112,6 +113,8 @@ function shiftRow(s, showDate) {
     <div class="t">${showDate ? esc(dShort(s.start)) + ' · ' : ''}${hm(s.start)} – ${hm(s.end)}${s.end.slice(0, 10) !== s.start.slice(0, 10) ? ' <span class="mute sm">(+1 day)</span>' : ''}${badge(s)}</div>
     <div class="pay num">${$$(s.pay)}</div>
     <div class="meta">${hrs(s.hours)} @ ${$$(s.rate)}/h · ${esc(s.code)}${s.role ? ' · ' + esc(s.role.split(' - ')[0]) : ''}</div>
+    ${s.why ? `<div class="why">${esc(s.why)}</div>` : ''}
+    ${(s.flags || []).map((f) => `<div class="why warn">⚠ ${esc(f.title)}</div>`).join('')}
   </div>`;
 }
 
@@ -126,11 +129,13 @@ function dayCards(shifts, showWeekday = true) {
 
 // ---------- views ----------
 function viewList() {
-  const list = sorted(load());
-  const items = list.map((p) => `<a class="card" href="#/p/${encodeURIComponent(p.id)}">
+  const stored = load();
+  const list = sorted(stored);
+  const items = list.map((p) => { const w = analyse(p, stored).flags.filter((f) => f.level === 'warn').length; return `<a class="card" href="#/p/${encodeURIComponent(p.id)}">
     <div class="row"><b>${esc(dShort(p.periodStart))} – ${esc(dShort(p.periodEnd))}</b><span class="num"><b>${$$(p.net)}</b> <span class="mute sm">net</span></span></div>
     <div class="row mute sm"><span>${esc(p.employer)} · paid ${p.datePaid ? esc(dShort(p.datePaid)) : '–'}</span><span class="num">${hrs(p.hoursPaid)} · ${$$(p.gross)} gross</span></div>
-  </a>`).join('');
+    ${w ? `<div class="sm warnline">⚠ ${w} thing${w > 1 ? 's' : ''} to check</div>` : ''}
+  </a>`; }).join('');
   app.innerHTML = `
     <div class="drop" id="drop"><p><b>Share a payslip PDF here</b><br><span class="mute sm">From Employment Hero tap <b>Share</b> and pick Friendly Payslips, or choose a file.</span></p>
       <button class="btn" id="pick">Choose payslip PDF</button>
@@ -176,11 +181,20 @@ async function restore(file) {
   } catch { toast("That file isn't a Friendly Payslips backup"); }
 }
 
+function checksCard(flags, n) {
+  if (!n) return '';
+  if (!flags.length) return `<div class="card sm"><b>✓ Nothing looks off.</b> Overtime and penalty rates match the pattern on your payslips.</div>`;
+  const warns = flags.filter((f) => f.level === 'warn').length;
+  const head = warns ? `${warns} thing${warns > 1 ? 's' : ''} to check` : 'Notes';
+  const cards = flags.map((f) => `<div class="card flag ${f.level}"><b>${f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div></div>`).join('');
+  return `<h2>${head}</h2>${cards}<p class="mute sm">These checks compare against the pattern on your own payslips, not the award itself. A flag means worth a look, not definitely wrong.</p>`;
+}
+
 let mode = 'day';
 function viewDetail(id) {
   const p = load().find((x) => x.id === id);
   if (!p) { app.innerHTML = '<a class="back" href="#/">‹ Back</a><div class="empty">Payslip not found.</div>'; return; }
-  const shifts = shiftsOf(p);
+  const { shifts, flags } = analyse(p, load());
   const tax = p.taxes.reduce((a, t) => a + t.amount, 0);
   const sup = p.supers.reduce((a, t) => a + t.amount, 0) || p.superPaid;
   const body = mode === 'day'
@@ -200,6 +214,7 @@ function viewDetail(id) {
       <div class="stat"><b>${$$(sup)}</b><span>Super</span></div>
     </div>
     ${p.baseRate ? `<div class="card sm">Base rate <b>${$$(p.baseRate)}/h</b>${p.loading ? ` (incl. ${$$(p.loading)} casual loading)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>` : ''}
+    ${checksCard(flags, shifts.length)}
     <div class="seg"><button data-m="day" class="${mode === 'day' ? 'on' : ''}">By day</button><button data-m="type" class="${mode === 'type' ? 'on' : ''}">By pay type</button></div>
     ${body}
     <p class="mute sm">Per-shift pay is hours × rate, so it may differ from the payslip by a few cents.</p>
