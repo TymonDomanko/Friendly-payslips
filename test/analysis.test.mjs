@@ -53,6 +53,13 @@ assert.ok(titles(analyse(b, [b])).some((t) => /after overtime/.test(t)));
 const low = clone(ps); low.baseRate = 36; low.loading = 7.2;
 assert.ok(titles(analyse(low, [low])).some((t) => t === 'Base rate below award'));
 
+// The level comes from the payslip: Level 3 minimum is $28.89, so 36 - 7.20 loading = $28.80 is below it, but Level 2 ($27.55) is fine.
+const setLevel = (p, n) => { const c = clone(p); for (const e of c.earnings) for (const sh of e.shifts || []) sh.role = String(sh.role).replace(/Level \d/, 'Level ' + n); return c; };
+const lv3 = setLevel(low, 3), lv2 = setLevel(low, 2);
+assert.ok(titles(analyse(lv3, [lv3])).includes('Base rate below award'));
+assert.ok(!titles(analyse(lv2, [lv2])).includes('Base rate below award'));
+assert.ok(!titles(analyse(ps, [ps])).includes('Base rate below award'));
+
 // Overtime paid below the award minimum.
 const lo = clone(ps); lo.earnings[2].rate = 50;
 assert.ok(titles(analyse(lo, [lo])).some((t) => /below expected rate/.test(t)));

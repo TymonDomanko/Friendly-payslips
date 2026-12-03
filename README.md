@@ -41,3 +41,6 @@ New users (no payslips yet) see a five-step walkthrough on first open: what the 
 
 ## Privacy page
 **Privacy** (link at the bottom of the Payslips page, `#/privacy`) explains in plain language what is stored, what is never sent, what GitHub Pages can see, and what to be aware of (unencrypted backups, shared devices). It includes a **Delete all data from this device** button.
+
+## Award level
+The base-rate check reads the level from the shift notes on each payslip ("LPA Level 5") and compares it with the Production and Support minimum for that level (Levels 1 to 6, from 1 July 2026). If no level is shown, or it is above 6, that one check is skipped.
