@@ -426,6 +426,18 @@ window.addEventListener('keydown', (e) => {
     if (to) location.hash = '#/p/' + encodeURIComponent(to.id);
   }
 });
+// Touch: swipe sideways on a payslip to move to the older (left) or newer (right) one. Ignores edge swipes (system back) and mostly-vertical drags.
+let sw0 = null;
+window.addEventListener('touchstart', (e) => { const t = e.touches[0]; sw0 = e.touches.length === 1 && t.clientX > 28 && t.clientX < innerWidth - 28 && !e.target.closest?.('textarea,input,table') ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+window.addEventListener('touchend', (e) => {
+  if (!sw0 || !location.hash.startsWith('#/p/')) return;
+  const t = e.changedTouches[0], dx = t.clientX - sw0.x, dy = t.clientY - sw0.y;
+  sw0 = null;
+  if (Math.abs(dx) < 90 || Math.abs(dx) < Math.abs(dy) * 2) return;
+  const order = sorted(load()), at = order.findIndex((x) => x.id === decodeURIComponent(location.hash.slice(4)));
+  const to = order[at + (dx < 0 ? 1 : -1)];
+  if (to) location.hash = '#/p/' + encodeURIComponent(to.id);
+}, { passive: true });
 window.addEventListener('beforeprint', () => document.querySelectorAll('details').forEach((d) => { d.dataset.wasOpen = d.open ? '1' : ''; d.open = true; }));
 window.addEventListener('afterprint', () => document.querySelectorAll('details').forEach((d) => { d.open = d.dataset.wasOpen === '1'; }));
 window.__app = { importText, render, pdfToText };
