@@ -31,3 +31,39 @@ assert.equal(compareRoster(ps, []).state, 'none');
 assert.equal(compareRoster(ps, parseIcs(ics(ev('20270105T090000', '20270105T170000', '0 mins', 'Later', 1)))).state, 'outside');
 assert.equal(mergeRoster(r, [{ ...r[0], meal: 5 }]).length, 7);
 console.log('roster ok');
+
+// ---- 24 hour notice ----
+import { nowLocal } from '../roster.js';
+const mk = (id, s, e, meal = 0) => ({ id, start: s, end: e, meal, name: 'T', role: '' });
+const day = parseIcs(ics(ev('20261127T090000', '20261127T130000', '0 mins', 'Show D', 4)));
+// cancelled shift: imported on 26 Nov 08:00 (25h before), then gone on 26 Nov 12:00 -> ambiguous is avoided if both imports are on the same side
+const base = [mk('c1', '2026-11-24T09:00', '2026-11-24T17:00')];
+let r1 = mergeRoster([], base, '2026-11-20T10:00');
+let early = mergeRoster(r1, [mk('o', '2026-12-30T09:00', '2026-12-30T10:00'), mk('p', '2026-11-20T09:00', '2026-11-30T10:00')], '2026-11-22T10:00');
+assert.ok(early.find((e) => e.id === 'c1').removed, 'missing from a newer file that covers its date is marked removed');
+assert.equal(compareRoster(ps, early).flags.filter((f) => /removed/.test(f.title)).length, 0, 'cancelled two days before: nothing owed');
+// cancelled late: last seen 24 Nov 08:00 (1h before), gone by 24 Nov 12:00
+let seen = mergeRoster([], base, '2026-11-24T08:00');
+let lateGone = mergeRoster(seen, [mk('x', '2026-11-20T09:00', '2026-11-30T10:00'), mk('y', '2026-12-30T09:00', '2026-12-30T10:00')], '2026-11-24T12:00');
+const lf = compareRoster(ps, lateGone).flags.find((f) => /removed from your roster under 24 hours/.test(f.title));
+assert.ok(lf && lf.level === 'warn', 'late cancel of an unpaid shift is a warning');
+// ambiguous: last seen 22 Nov, gone at 24 Nov 12:00 -> info
+let seen2 = mergeRoster([], base, '2026-11-22T08:00');
+let amb = mergeRoster(seen2, [mk('x', '2026-11-20T09:00', '2026-11-30T10:00'), mk('y', '2026-12-30T09:00', '2026-12-30T10:00')], '2026-11-24T12:00');
+const af = compareRoster(ps, amb).flags.find((f) => /removed from your roster/.test(f.title));
+assert.ok(af && af.level === 'info');
+// late shortening: rostered 08:00-16:00 (30 min break), changed to 08:00-12:00 less than 24h before; payslip pays only part
+const orig = [mk('m', '2026-11-23T08:00', '2026-11-23T16:00', 30)];
+let v1 = mergeRoster([], orig, '2026-11-23T06:00'); // seen 2h before start
+let v2 = mergeRoster(v1, [mk('m', '2026-11-23T08:00', '2026-11-23T10:00', 0)], '2026-11-23T07:00'); // shortened an hour before
+const sh = compareRoster(ps, v2).flags.find((f) => /changed with under 24 hours/.test(f.title));
+assert.ok(sh === undefined, 'monday morning was paid in full (7.5h), so nothing owed');
+const orig2 = [mk('n', '2026-11-27T09:00', '2026-11-27T17:00')]; // original 8h, payslip only paid 4h on 27 Nov
+let w1 = mergeRoster([], orig2, '2026-11-27T07:00'); let w2 = mergeRoster(w1, [mk('n', '2026-11-27T09:00', '2026-11-27T13:00')], '2026-11-27T08:00');
+const sh2 = compareRoster(ps, w2).flags.find((f) => /changed with under 24 hours/.test(f.title));
+assert.ok(sh2 && sh2.level === 'warn' && /8h/.test(sh2.detail), 'shortened inside 24h: original 8h still owed');
+// edited well in advance: no claim
+let e1 = mergeRoster([], orig2, '2026-11-20T09:00'); let e2 = mergeRoster(e1, [mk('n', '2026-11-27T09:00', '2026-11-27T13:00')], '2026-11-21T09:00');
+assert.ok(!compareRoster(ps, e2).flags.some((f) => /changed with under 24/.test(f.title)));
+assert.match(nowLocal(new Date('2026-11-22T21:00:00Z')), /^2026-11-23T08:00$/);
+console.log('notice ok');

@@ -1,6 +1,6 @@
 import { parsePayslipText, validate, shiftsOf, friendlyType } from './parser.js';
 import { analyse, blocks } from './analysis.js';
-import { parseIcs, mergeRoster, compareRoster } from './roster.js';
+import { parseIcs, mergeRoster, restoreRoster, compareRoster } from './roster.js';
 import { holidayMap, BUILTIN, SOURCE, THROUGH } from './holidays.js';
 
 const $ = (s) => document.querySelector(s);
@@ -216,8 +216,10 @@ function installCard() {
 }
 function rosterImportCard() {
   const r = loadRoster();
-  const span = r.length ? `${r.length} shift${r.length > 1 ? 's' : ''}, ${dShort(r[0].start)} to ${dShort(r[r.length - 1].start)}` : 'Not imported yet';
-  return `<div class="card"><div class="row backup"><div><b>Deputy roster</b><div class="mute sm">${esc(span)}. Import your Deputy calendar (.ics) and each payslip is checked against your rostered shifts.</div></div>
+  const live = r.filter((e) => !e.removed);
+  const lastIn = r.reduce((a, e) => ((e.last || '') > a ? e.last : a), '');
+  const span = r.length ? `${live.length} shift${live.length !== 1 ? 's' : ''}, ${dShort(r[0].start)} to ${dShort(r[r.length - 1].start)}${lastIn ? `, last imported ${dShort(lastIn)} ${hm(lastIn)}` : ''}` : 'Not imported yet';
+  return `<div class="card"><div class="row backup"><div><b>Deputy roster</b><div class="mute sm">${esc(span)}. Import your Deputy calendar (.ics) and each payslip is checked against your rostered shifts. Import often (daily is best): a shift cancelled or changed with under 24 hours' notice can only be spotted if it was seen before it changed.</div></div>
     <span style="display:flex;gap:8px"><button class="btn ghost" id="rimp">Import</button>${r.length ? '<button class="btn ghost danger" id="rclr">Clear</button>' : ''}</span></div></div>`;
 }
 async function importRoster(file) {
@@ -304,7 +306,7 @@ async function restore(file) {
       const cur = loadHol();
       saveHol({ added: [...cur.added.filter((a) => !data.holidays.added.some((b) => b.date === a.date)), ...data.holidays.added.filter((b) => b && b.date)], removed: [...new Set([...cur.removed, ...data.holidays.removed])] });
     }
-    if (Array.isArray(data.roster)) saveRoster(mergeRoster(loadRoster(), data.roster.filter((e) => e && e.id && e.start && e.end)));
+    if (Array.isArray(data.roster)) saveRoster(restoreRoster(loadRoster(), data.roster.filter((e) => e && e.id && e.start && e.end)));
     toast(`Restored ${good.length} payslip${good.length > 1 ? 's' : ''}`);
     render();
   } catch { toast("That file isn't a Friendly Payslips backup"); }
