@@ -38,3 +38,6 @@ Static files, no build. `python3 -m http.server` for local use. Sharing from oth
 
 ## First-time walkthrough
 New users (no payslips yet) see a five-step walkthrough on first open: what the app does, how to add a payslip on their device, reading the day view, the pay checks, and backing up. It is shown once; reopen it any time from **How it works** at the bottom of the Payslips page.
+
+## Privacy page
+**Privacy** (link at the bottom of the Payslips page, `#/privacy`) explains in plain language what is stored, what is never sent, what GitHub Pages can see, and what to be aware of (unencrypted backups, shared devices). It includes a **Delete all data from this device** button.
