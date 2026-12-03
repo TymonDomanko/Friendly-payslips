@@ -1,5 +1,6 @@
 import { parsePayslipText, validate, shiftsOf, friendlyType } from './parser.js';
 import { analyse, blocks } from './analysis.js';
+import { holidayMap, BUILTIN, SOURCE, THROUGH } from './holidays.js';
 
 const $ = (s) => document.querySelector(s);
 const app = $('#app');
@@ -16,6 +17,10 @@ const hm = (iso) => iso.slice(11, 16);
 // ---------- storage ----------
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
 const save = (list) => localStorage.setItem(KEY, JSON.stringify(list));
+const HKEY = 'friendly-payslips.holidays.v1';
+const loadHol = () => { try { return JSON.parse(localStorage.getItem(HKEY)) || { added: [], removed: [] }; } catch { return { added: [], removed: [] }; } };
+const saveHol = (h) => localStorage.setItem(HKEY, JSON.stringify(h));
+const hols = () => holidayMap(loadHol());
 const sorted = (list) => [...list].sort((a, b) => (b.periodEnd || '').localeCompare(a.periodEnd || ''));
 
 function addPayslip(ps) {
@@ -156,7 +161,7 @@ function dayCards(shifts, showWeekday = true) {
 function viewList() {
   const stored = load();
   const list = sorted(stored);
-  const items = list.map((p) => { const w = analyse(p, stored).flags.filter((f) => f.level === 'warn').length; return `<a class="card" href="#/p/${encodeURIComponent(p.id)}">
+  const items = list.map((p) => { const w = analyse(p, stored, hols()).flags.filter((f) => f.level === 'warn').length; return `<a class="card" href="#/p/${encodeURIComponent(p.id)}">
     <div class="row"><b>${esc(dShort(p.periodStart))} – ${esc(dShort(p.periodEnd))}</b><span class="num"><b>${$$(p.net)}</b> <span class="mute sm">net</span></span></div>
     <div class="row mute sm"><span>${esc(p.employer)} · paid ${p.datePaid ? esc(dShort(p.datePaid)) : '–'}</span><span class="num">${hrs(p.hoursPaid)} · ${$$(p.gross)} gross</span></div>
     ${w ? `<div class="sm warnline">⚠ ${w} thing${w > 1 ? 's' : ''} to check</div>` : ''}
@@ -184,7 +189,7 @@ function viewList() {
 function backup() {
   const list = load();
   if (!list.length) return toast('Nothing to back up yet');
-  const blob = new Blob([JSON.stringify({ app: 'friendly-payslips', version: 1, payslips: list }, null, 1)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'friendly-payslips', version: 1, payslips: list, holidays: loadHol() }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `payslips-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -201,6 +206,10 @@ async function restore(file) {
     if (!good.length) throw new Error('no payslips');
     const ids = new Set(good.map((p) => p.id));
     save([...load().filter((p) => !ids.has(p.id)), ...good]);
+    if (data.holidays && Array.isArray(data.holidays.added) && Array.isArray(data.holidays.removed)) {
+      const cur = loadHol();
+      saveHol({ added: [...cur.added.filter((a) => !data.holidays.added.some((b) => b.date === a.date)), ...data.holidays.added.filter((b) => b && b.date)], removed: [...new Set([...cur.removed, ...data.holidays.removed])] });
+    }
     toast(`Restored ${good.length} payslip${good.length > 1 ? 's' : ''}`);
     render();
   } catch { toast("That file isn't a Friendly Payslips backup"); }
@@ -208,7 +217,7 @@ async function restore(file) {
 
 function checksCard(flags, n, rules) {
   if (!n) return '';
-  const basis = `<p class="mute sm">Checked against the ${esc(rules.basis)}. Pay above these is fine. A flag means worth a look, not definitely wrong. Public holidays aren't checked.</p>`;
+  const basis = `<p class="mute sm">Checked against the ${esc(rules.basis)}. Pay above these is fine. A flag means worth a look, not definitely wrong. Public holidays use the NSW list under Holidays.</p>`;
   if (!rules.applies) return `<div class="card sm mute">Overtime checks only cover casual staff under the Live Performance Award, so this payslip wasn't checked.</div>`;
   const warns = flags.filter((f) => f.level === 'warn').length;
   const card = (f) => `<div class="card flag ${f.level}"><b>${f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div></div>`;
@@ -217,11 +226,42 @@ function checksCard(flags, n, rules) {
   return `${ok}${head ? `<h2>${head}</h2>` : ''}${flags.map(card).join('')}${basis}`;
 }
 
+function viewHolidays() {
+  const c = loadHol();
+  const removed = new Set(c.removed);
+  const rows = [...BUILTIN.map(([date, name]) => ({ date, name, builtin: true })), ...c.added.map((h) => ({ ...h, builtin: false }))]
+    .sort((x, y) => x.date.localeCompare(y.date));
+  const row = (h) => {
+    const off = h.builtin && removed.has(h.date);
+    return `<div class="card row hol${off ? ' off' : ''}"><div><b>${esc(h.name)}</b><div class="mute sm">${esc(dt(h.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}${h.builtin ? '' : ' · added by you'}${off ? ' · turned off' : ''}</div></div>
+      <button class="btn ghost" data-d="${esc(h.date)}" data-b="${h.builtin ? 1 : 0}">${h.builtin ? (off ? 'Turn on' : 'Turn off') : 'Remove'}</button></div>`;
+  };
+  app.innerHTML = `<h1>NSW public holidays</h1>
+    <p class="mute sm">Work on a public holiday is checked for double time and a 4 hour minimum. Source: ${esc(SOURCE)}. The built-in list covers up to ${esc(THROUGH.slice(0, 4))}; later years need adding by hand.</p>
+    <div class="card"><b>Add a holiday</b><div class="mute sm">For a local or one-off public holiday declared in your area.</div>
+      <form id="hf" class="hform"><input type="date" id="hd" required><input type="text" id="hn" placeholder="Name (optional)"><button class="btn" type="submit">Add</button></form></div>
+    ${rows.map(row).join('')}`;
+  $('#hf').onsubmit = (e) => {
+    e.preventDefault();
+    const date = $('#hd').value; if (!date) return;
+    const h = loadHol();
+    h.removed = h.removed.filter((d) => d !== date);
+    if (!BUILTIN.some(([d]) => d === date) && !h.added.some((x) => x.date === date)) h.added.push({ date, name: $('#hn').value.trim() });
+    saveHol(h); toast('Holiday added'); viewHolidays();
+  };
+  app.querySelectorAll('button[data-d]').forEach((b) => (b.onclick = () => {
+    const h = loadHol(), d = b.dataset.d;
+    if (b.dataset.b === '1') h.removed = h.removed.includes(d) ? h.removed.filter((x) => x !== d) : [...h.removed, d];
+    else h.added = h.added.filter((x) => x.date !== d);
+    saveHol(h); viewHolidays();
+  }));
+}
+
 let mode = 'day';
 function viewDetail(id) {
   const p = load().find((x) => x.id === id);
   if (!p) { app.innerHTML = '<a class="back" href="#/">‹ Back</a><div class="empty">Payslip not found.</div>'; return; }
-  const { shifts, flags, rules } = analyse(p, load());
+  const { shifts, flags, rules } = analyse(p, load(), hols());
   const tax = p.taxes.reduce((a, t) => a + t.amount, 0);
   const sup = p.supers.reduce((a, t) => a + t.amount, 0) || p.superPaid;
   const body = mode === 'day'
@@ -271,10 +311,11 @@ function viewShifts() {
 
 function render() {
   const h = location.hash || '#/';
-  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (h.startsWith('#/shifts') ? 'shifts' : 'payslips')));
+  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (h.startsWith('#/shifts') ? 'shifts' : h.startsWith('#/holidays') ? 'holidays' : 'payslips')));
   window.scrollTo(0, 0);
   if (h.startsWith('#/p/')) viewDetail(decodeURIComponent(h.slice(4)));
   else if (h.startsWith('#/shifts')) viewShifts();
+  else if (h.startsWith('#/holidays')) viewHolidays();
   else viewList();
 }
 

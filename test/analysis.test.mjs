@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parsePayslipText } from '../parser.js';
 import { analyse } from '../analysis.js';
+import { holidayMap, BUILTIN, THROUGH } from '../holidays.js';
 
 const sample = () => parsePayslipText(readFileSync(new URL('./sample.txt', import.meta.url), 'utf8'));
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -82,3 +83,42 @@ assert.ok(!analyse(early5, [early5]).flags.some((f) => /meal allowance/.test(f.t
 const awardOnly = clone(ps); awardOnly.earnings[2].rate = 53.15;
 assert.match(analyse(awardOnly, [awardOnly]).flags.find((f) => /below expected rate/.test(f.title)).detail, /guideline \$56\.94.*award minimum \$53\.15/);
 console.log('analysis ok');
+
+// ---- Public holidays ----
+const hm = holidayMap();
+assert.equal(hm.get('2026-04-27'), 'Anzac Day (additional day)');
+assert.equal(hm.get('2026-04-25'), 'Anzac Day');
+assert.equal(hm.has('2026-08-03'), false); // bank holiday is not a public holiday
+assert.equal(BUILTIN.length, 27);
+assert.equal(holidayMap({ removed: ['2026-04-27'] }).has('2026-04-27'), false);
+assert.equal(holidayMap({ added: [{ date: '2026-11-24', name: 'Local day' }] }).get('2026-11-24'), 'Local day');
+
+// A holiday on a day with an ordinary-rate shift: flagged as below double time, explained, no daily 8h noise.
+const hol = clone(ps);
+hol.earnings[0].shifts.push({ start: '2026-11-24T09:00', end: '2026-11-24T14:00', hours: 5, code: 'X', role: 'Casual' });
+const hmap = holidayMap({ added: [{ date: '2026-11-24', name: 'Local day' }] });
+const rh = analyse(hol, [hol], hmap);
+assert.ok(rh.flags.some((f) => /Tuesday 24\/11 09:00: below expected rate/.test(f.title) && /guideline \$75\.92/.test(f.detail)), titles(rh));
+assert.match(rh.shifts.find((s) => s.start === '2026-11-24T09:00').why, /Public holiday \(Local day\).*double time/);
+// Same shift is fine without the holiday.
+assert.ok(!analyse(hol, [hol]).flags.some((f) => /24\/11/.test(f.title) && f.level === 'warn'));
+
+// Two blocks split by a meal break that total 7.5h on a holiday are fine (no 4h flag, no duplicates).
+const split = clone(ps); split.earnings[1].shifts.push({ start: '2026-11-24T09:00', end: '2026-11-24T12:45', hours: 3.75, code: 'X', role: 'Casual' }, { start: '2026-11-24T13:15', end: '2026-11-24T17:00', hours: 3.75, code: 'X', role: 'Casual' });
+assert.ok(!analyse(split, [split], hmap).flags.some((f) => /on Local day/.test(f.title)));
+// Holiday paid at double time but only 3 hours: 4 hour minimum.
+const hol2 = clone(ps);
+hol2.earnings[1].shifts.push({ start: '2026-11-24T09:00', end: '2026-11-24T12:00', hours: 3, code: 'X', role: 'Casual' });
+const r2 = analyse(hol2, [hol2], hmap);
+assert.ok(!r2.flags.some((f) => /below expected rate/.test(f.title) && /24\/11/.test(f.title)), titles(r2));
+assert.ok(r2.flags.some((f) => /3h on Local day/.test(f.title)), titles(r2));
+
+// Overtime tier paid on a holiday must be double, not time and a half.
+const hol3 = clone(ps);
+const rh3 = analyse(hol3, [hol3], holidayMap({ added: [{ date: '2026-11-26', name: 'X' }] }));
+assert.ok(rh3.flags.some((f) => /26\/11 16:00: below expected rate/.test(f.title)), titles(rh3));
+
+// Payslips after the built-in list ends get a note.
+const far = clone(ps); far.periodStart = '2028-01-03'; far.periodEnd = '2028-01-09';
+assert.ok(analyse(far, [far]).flags.some((f) => f.title === 'Public holidays not checked' && THROUGH === '2027-12-31'));
+console.log('holidays ok');
