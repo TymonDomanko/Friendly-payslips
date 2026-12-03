@@ -16,8 +16,8 @@ export const AWARD = {
   dailyHours: 8, tier1Hours: 2, weeklyHours: 38, weekTier1Hours: 4,
   ot1: 1.75, ot2: 2.25, penalty: 2.25, // × minimum hourly rate (casual, loading included)
   minDayHours: 3, mealAfterHours: 5, mealBreakMin: 30, restHours: 10, sundayMinHours: 4,
-  // Production and Support minimum hourly rates by level (cl 11.1), from 1 Jul 2026. The level is read from each payslip's shift notes ("LPA Level 5").
-  levelMin: { 1: 25.74, 2: 27.55, 3: 28.89, 4: 29.45, 5: 30.37, 6: 31.30 }, levelFrom: '2026-07-01',
+  // Production and Support Staff minimum hourly rates, Levels 1-8 (cl 11.1; Levels 7 and 8 are the award's table rows 8 and 10), from 1 Jul 2026. The level is read from each payslip's shift notes ("LPA Level 5").
+  levelMin: { 1: 25.74, 2: 27.55, 3: 28.89, 4: 29.45, 5: 30.37, 6: 31.30, 7: 33.31, 8: 34.46 }, levelFrom: '2026-07-01',
 };
 export const GUIDE = { ot1: 1.5, ot2: 2.0, penalty: 2.0, minDayHours: 4, mealAllowance: 21.20, lateAfter: '23:30', earlyBefore: '07:00' }; // × loaded rate
 export const BASIS = "Live Performance Award 2020 (casual, Production and Support staff) and Carriageworks' casual award guidelines";
@@ -233,7 +233,7 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
 
   if (ps.periodEnd > THROUGH) flag('info', 'Public holidays not checked', `The built-in NSW holiday list ends ${THROUGH.slice(8, 10)}/${THROUGH.slice(5, 7)}/${THROUGH.slice(0, 4)}. Add holidays after that under Holidays.`);
 
-  // Base rate vs award minimum for the level named on the payslip (Production and Support Levels 1-6, after the 1 Jul 2026 increase).
+  // Base rate vs award minimum for the level named on the payslip (Production and Support Levels 1-8, after the 1 Jul 2026 increase).
   const level = (shifts.map((s) => (s.role || '').match(/Level\s*(\d)/i)).find(Boolean) || [])[1];
   const lvMin = AWARD.levelMin[level];
   if (lvMin && ps.periodEnd >= AWARD.levelFrom && minRate < lvMin - 0.011) {
