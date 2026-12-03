@@ -63,7 +63,12 @@ assert.ok(!titles(analyse(ps, [ps])).includes('Base rate below award'));
 const lv8 = setLevel(ps, 8), lv7 = setLevel(ps, 7);
 assert.ok(titles(analyse(lv8, [lv8])).includes('Base rate below award'));
 assert.ok(titles(analyse(lv7, [lv7])).includes('Base rate below award'));
-const ok8 = setLevel(ps, 8); ok8.baseRate = 43.1; ok8.loading = 8.62;
+// Carriageworks Level 8 base rate is $43.08 (= $34.46 x 1.25 casual loading), which must not be flagged, with or without the loading line.
+const ok8 = setLevel(ps, 8); ok8.baseRate = 43.08; ok8.loading = 8.62;
+const ok8b = clone(ok8); ok8b.loading = null;
+assert.ok(!titles(analyse(ok8b, [ok8b])).includes('Base rate below award'));
+const low8 = clone(ok8); low8.baseRate = 43.0; low8.loading = 8.6;
+assert.ok(titles(analyse(low8, [low8])).includes('Base rate below award'));
 assert.ok(!titles(analyse(ok8, [ok8])).includes('Base rate below award'));
 
 // Overtime paid below the award minimum.
