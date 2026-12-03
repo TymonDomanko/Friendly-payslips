@@ -117,3 +117,5 @@ main,.top{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16p
 .dots span{width:8px;height:8px;border-radius:50%;background:var(--line)}.dots span.on{background:var(--brand)}
 .tourbtns{display:flex;justify-content:space-between;align-items:center;gap:8px}
 @media print{#tour{display:none}}
+
+.priv h3{margin:0 0 8px;font-size:16px}.priv ul,.priv ol{margin:0;padding-left:20px}.priv li{margin-bottom:6px}.priv p{margin:0 0 10px}

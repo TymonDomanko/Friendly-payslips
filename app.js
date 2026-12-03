@@ -237,7 +237,7 @@ function viewList() {
     ${items ? `<div class="plist">${items}</div>` : '<div class="empty">No payslips yet.</div>'}
     <div class="card"><div class="row backup"><div><b>Backup</b><div class="mute sm">Save all payslips to a file, or restore them on another device.</div></div>
       <span style="display:flex;gap:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore</button></span></div></div>
-    <p class="privacy"><a href="#" id="howto">How it works</a> · Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
+    <p class="privacy"><a href="#" id="howto">How it works</a> · <a href="#/privacy">Privacy</a> · Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
   $('#pick').onclick = () => $('#file').click();
   const inst = $('#install');
   if (inst) inst.onclick = async () => { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); };
@@ -285,6 +285,44 @@ function checksCard(flags, n, rules) {
   const ok = warns ? '' : `<div class="card sm"><b>✓ Nothing looks off.</b> Hours, overtime, Sunday and midnight-7am rates all meet the guidelines.</div>`;
   const head = warns ? `${warns} thing${warns > 1 ? 's' : ''} to check` : flags.length ? 'Notes' : '';
   return `${ok}${head ? `<h2>${head}</h2>` : ''}${flags.map(card).join('')}${basis}`;
+}
+
+function viewPrivacy() {
+  const n = load().length;
+  app.innerHTML = `<a class="back" href="#/">‹ Back</a>
+    <h1>Privacy</h1>
+    <p class="mute sm">Short version: your payslips are read and kept on this device, and are never sent anywhere.</p>
+    <div class="card priv"><h3>What happens to a payslip</h3><ol>
+      <li>The PDF is opened in your browser by a PDF reader that is bundled with this app.</li>
+      <li>The text is turned into shifts, rates and checks by code running on your device.</li>
+      <li>The result is saved in this browser's local storage, on this device only.</li></ol></div>
+    <div class="card priv"><h3>What the app does not do</h3><ul>
+      <li>No upload of payslips, shifts or pay figures, and no server that receives them.</li>
+      <li>No account, login or email address.</li>
+      <li>No analytics, ads, trackers, third-party fonts or scripts.</li></ul></div>
+    <div class="card priv"><h3>What the site host can see</h3>
+      <p>The app is a set of static files on GitHub Pages. Like any website, GitHub can see ordinary visit information such as your IP address and which files were loaded. It cannot see your payslips because they never leave this device.</p></div>
+    <div class="card priv"><h3>What is stored on this device</h3><ul>
+      <li>Your payslips (${n} now), plus any edits to the holiday list.</li>
+      <li>A shared PDF waits briefly in a temporary cache after you use Share on Android, and is deleted as soon as it is read.</li>
+      <li>The app asks the browser to keep this data so it isn't cleared when storage runs low. Browsers may decline.</li>
+      <li>Anyone who can unlock this device and open the app can read your payslips.</li></ul></div>
+    <div class="card priv"><h3>Things to know</h3><ul>
+      <li>Backup files are plain, unencrypted text containing your payslip details. Keep them somewhere private.</li>
+      <li>Updates to the app come from GitHub Pages. The source code is public, so you can check what it does.</li>
+      <li>The optional iPhone Shortcut briefly puts payslip text in the address bar. The app removes it from the address bar and history straight away.</li>
+      <li>On a shared computer, clear the data below when you finish.</li></ul></div>
+    <div class="card priv"><h3>Delete everything</h3>
+      <p>Removes all payslips, holiday edits and the first-time walkthrough flag from this device. This can't be undone, so back up first if you want a copy.</p>
+      <button class="btn ghost danger" id="wipe">Delete all data from this device</button></div>`;
+  $('#wipe').onclick = async () => {
+    if (!confirm('Delete all payslips and settings from this device? This cannot be undone.')) return;
+    [KEY, HKEY, TOUR_KEY].forEach((k) => localStorage.removeItem(k));
+    try { await caches.delete('shared-inbox'); } catch {}
+    toast('All data deleted');
+    location.hash = '#/';
+    render();
+  };
 }
 
 function viewHolidays() {
@@ -438,6 +476,7 @@ function render() {
   if (h.startsWith('#/p/')) viewDetail(decodeURIComponent(h.slice(4)));
   else if (h.startsWith('#/shifts')) viewShifts();
   else if (h.startsWith('#/holidays')) viewHolidays();
+  else if (h.startsWith('#/privacy')) viewPrivacy();
   else {
     viewList();
     if (!localStorage.getItem(TOUR_KEY) && !load().length && !new URLSearchParams(location.search).has('shared')) tour();
