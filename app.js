@@ -348,7 +348,7 @@ async function restore(file) {
 function basisBlock(rules, n) {
   if (!n || !rules.applies) return '';
   return `<p class="mute sm">Checked against the ${esc(rules.basis)}. Pay above these is fine. A flag means worth a look, not definitely wrong. Public holidays use the NSW list under Holidays.</p>
-    <details class="card sm"><summary>Not checked automatically</summary><ul><li><b>Meal allowance for back-to-back performances ($21.20):</b> payable when you work two performances back to back, unless a meal is provided. The payslip doesn't say what the shifts were, so check this yourself.</li><li><b>Recording allowance ($158.21):</b> paid once per production when you work on a recording.</li><li><b>Higher duties</b> are only checked when your shift notes name more than one level.</li><li><b>Expenses</b> (such as transport) must be authorised in advance and claimed with receipts (contract cl 6.1).</li></ul></details>`;
+    <details class="card sm"><summary>Not checked automatically</summary><ul><li><b>Meal allowance for back-to-back performances ($21.20):</b> payable when you work two performances back to back, unless a meal is provided. The payslip doesn't say what the shifts were, so check this yourself.</li><li><b>Recording allowance ($158.21):</b> paid once per production when you work on a recording.</li><li><b>Expenses</b> (such as transport) must be authorised in advance and claimed with receipts (contract cl 6.1).</li></ul></details>`;
 }
 
 function checksCard(flags, n, rules, id) {
