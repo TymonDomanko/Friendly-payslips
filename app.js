@@ -357,7 +357,11 @@ function checksCard(flags, n, rules, id) {
   const checked = new Set(loadChecked()[id] || []);
   const warnFlags = flags.filter((f) => f.level === 'warn');
   const warns = warnFlags.filter((f) => !checked.has(f.title)).length;
-  const card = (f) => { const c = checked.has(f.title); return `<div class="card flag ${f.level}${c ? ' done' : ''}"><b>${c ? '✓' : f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div><button class="btn ghost chk" data-t="${esc(f.title)}">${c ? 'Undo checked' : 'Mark as checked'}</button></div>`; };
+  const card = (f) => {
+    const c = checked.has(f.title), btn = `<button class="btn ghost chk" data-t="${esc(f.title)}">${c ? 'Undo checked' : 'Mark as checked'}</button>`;
+    // Every flag collapses to a one-line title; tap to read the detail.
+    return `<details class="card flag ${f.level} note${c ? ' done' : ''}"><summary>${c ? '✓' : f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</summary><div class="sm">${esc(f.detail)}</div>${btn}</details>`;
+  };
   const ok = warns ? '' : warnFlags.length ? `<div class="card sm"><b>✓ Everything flagged is marked as checked.</b></div>` : `<div class="card sm"><b>✓ Nothing looks off.</b> Hours, overtime, Sunday and midnight-7am rates all meet the guidelines.</div>`;
   const head = warns ? `${warns} thing${warns > 1 ? 's' : ''} to check` : flags.length ? 'Notes' : '';
   return `${ok}${head ? `<h2>${head}</h2>` : ''}${flags.map(card).join('')}`;
