@@ -50,7 +50,7 @@ b.earnings[0].shifts.push({ start: '2026-11-24T06:00', end: '2026-11-24T10:00', 
 assert.ok(titles(analyse(b, [b])).some((t) => /after overtime/.test(t)));
 
 // Base rate below the Level 5 minimum after 1 Jul 2026.
-const low = clone(ps); low.baseRate = 36; low.loading = 7.2;
+const low = clone(ps); low.baseRate = 36; low.loading = 7.2; low.earnings[0].rate = 36; // ordinary hours really were paid at the low rate
 assert.ok(titles(analyse(low, [low])).some((t) => t === 'Base rate below award'));
 
 // The level comes from the payslip: Level 3 minimum is $28.89, so 36 - 7.20 loading = $28.80 is below it, but Level 2 ($27.55) is fine.
@@ -140,3 +140,19 @@ assert.ok(rh3.flags.some((f) => /26\/11 16:00: below expected rate/.test(f.title
 const far = clone(ps); far.periodStart = '2028-01-03'; far.periodEnd = '2028-01-09';
 assert.ok(analyse(far, [far]).flags.some((f) => f.title === 'Public holidays not checked' && THROUGH === '2027-12-31'));
 console.log('holidays ok');
+
+// A real Level 8 payslip: the header still shows the usual $37.96 base rate, but ordinary hours were paid $43.08 (= $34.46 x 1.25).
+// Nothing is wrong, so there must be no warnings, and the notes must explain the rate difference.
+const l8 = parsePayslipText(readFileSync(new URL('./level8.txt', import.meta.url), 'utf8'));
+assert.equal(l8.baseRate, 37.96); assert.equal(l8.earnings[0].rate, 43.08);
+const r8 = analyse(l8, [l8]);
+assert.deepEqual(r8.flags.filter((f) => f.level === 'warn').map((f) => f.title), [], 'no false warnings on a correct Level 8 payslip');
+assert.ok(r8.flags.some((f) => f.title === 'Paid above the base rate shown'));
+assert.ok(Math.abs(r8.rules.minRate - 34.46) < 0.01);
+// The same payslip with the Saturday overtime paid at the usual-rate multiple is underpaid against the $43.08 base and must be flagged.
+const l8bad = clone(l8); l8bad.earnings.find((e) => /Overtime x 2/.test(e.label)).rate = 75.92;
+assert.ok(analyse(l8bad, [l8bad]).flags.some((f) => f.level === 'warn' && /rate looks off|below expected/.test(f.title)));
+// Ordinary hours paid LESS than the header base rate keep the header (so an underpayment is still caught).
+const under = clone(l8); under.earnings[0].rate = 30; 
+assert.equal(analyse(under, [under]).rules.minRate, 37.96 - 7.59);
+console.log('level 8 ok');

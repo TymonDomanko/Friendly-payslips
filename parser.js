@@ -130,14 +130,27 @@ export function friendlyType(label) {
   return s || label;
 }
 
+// The rate the payslip's overtime and penalty rates are really multiples of. The header's "Base Pay Rate" is the employee's usual
+// rate, but in a week worked at a higher level (e.g. Level 8 at $43.08 while the header still says $37.96) the ordinary hours are
+// paid at the higher rate. Use that when it is higher than the header; if ordinary hours were paid LESS, keep the header so the
+// underpayment is still caught.
+export function effectiveBase(ps) {
+  const ord = (ps.earnings || []).find((e) => /ordinary/i.test(e.label) && e.rate);
+  if (ord && ps.baseRate && ord.rate > ps.baseRate + 0.02) {
+    return { rate: ord.rate, loading: Math.round(ord.rate * 0.2 * 100) / 100, header: ps.baseRate, raised: true };
+  }
+  return { rate: ps.baseRate, loading: ps.loading, header: ps.baseRate, raised: false };
+}
+
 // All shifts of a payslip with pay type, rate, multiplier and estimated pay.
 export function shiftsOf(ps) {
   const out = [];
+  const base = effectiveBase(ps).rate;
   for (const e of ps.earnings) {
     for (const s of e.shifts) {
       out.push({
         ...s, type: friendlyType(e.label), rate: e.rate,
-        mult: e.rate && ps.baseRate ? e.rate / ps.baseRate : null,
+        mult: e.rate && base ? e.rate / base : null,
         pay: e.rate ? s.hours * e.rate : null, payslipId: ps.id,
       });
     }

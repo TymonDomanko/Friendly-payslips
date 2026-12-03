@@ -1,4 +1,4 @@
-import { parsePayslipText, validate, shiftsOf, friendlyType } from './parser.js';
+import { parsePayslipText, validate, shiftsOf, friendlyType, effectiveBase } from './parser.js';
 import { analyse, blocks } from './analysis.js';
 import { holidayMap, BUILTIN, SOURCE, THROUGH } from './holidays.js';
 
@@ -384,7 +384,7 @@ function viewDetail(id) {
   const body = mode === 'day'
     ? (shifts.length ? dayCards(shifts) : '<div class="empty">No shift details on this payslip.</div>')
     : `<div class="card"><table><tr><th>Pay type</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Pay</th></tr>
-      ${p.earnings.map((e) => `<tr><td>${esc(friendlyType(e.label))}${p.baseRate && e.rate ? ` <span class="mute sm">×${Math.round(e.rate / p.baseRate * 100) / 100}</span>` : ''}</td><td class="r num">${e.hours ?? ''}</td><td class="r num">${e.rate ? $$(e.rate) : ''}</td><td class="r num">${$$(e.amount)}</td></tr>`).join('')}
+      ${p.earnings.map((e) => `<tr><td>${esc(friendlyType(e.label))}${effectiveBase(p).rate && e.rate ? ` <span class="mute sm">×${Math.round(e.rate / effectiveBase(p).rate * 100) / 100}</span>` : ''}</td><td class="r num">${e.hours ?? ''}</td><td class="r num">${e.rate ? $$(e.rate) : ''}</td><td class="r num">${$$(e.amount)}</td></tr>`).join('')}
       <tr class="tot"><td>Gross</td><td class="r num">${p.hoursPaid ?? ''}</td><td></td><td class="r num">${$$(p.gross)}</td></tr></table></div>`;
   const order = sorted(load()), at = order.findIndex((x) => x.id === id);
   const nav = `<span class="pn"><a ${order[at + 1] ? `href="#/p/${encodeURIComponent(order[at + 1].id)}"` : 'class="off"'} title="Older payslip (←)">‹ Older</a><a ${order[at - 1] ? `href="#/p/${encodeURIComponent(order[at - 1].id)}"` : 'class="off"'} title="Newer payslip (→)">Newer ›</a><button class="btn ghost" id="prt">Print</button></span>`;
@@ -398,7 +398,7 @@ function viewDetail(id) {
       <div class="stat"><b>${$$(tax)}</b><span>Tax (PAYG)</span></div>
       <div class="stat"><b>${$$(sup)}</b><span>Super</span></div>
     </div>
-    ${p.baseRate ? `<div class="card sm">Base rate <b>${$$(p.baseRate)}/h</b>${p.loading ? ` (incl. ${$$(p.loading)} casual loading)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>` : ''}
+    ${p.baseRate ? (() => { const b = effectiveBase(p); return `<div class="card sm">Base rate <b>${$$(b.rate)}/h</b>${b.loading ? ` (incl. ${$$(b.loading)} casual loading)` : ''}${b.raised ? `, the rate your ordinary hours were paid (the payslip header shows ${$$(b.header)}/h)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>`; })() : ''}
     ${checksCard(flags, shifts.length, rules, p.id)}
     <div class="seg"><button data-m="day" class="${mode === 'day' ? 'on' : ''}">By day</button><button data-m="type" class="${mode === 'type' ? 'on' : ''}">By pay type</button></div>
     ${body}
@@ -411,7 +411,7 @@ function viewDetail(id) {
 }
 
 function viewShifts() {
-  const all = load().flatMap((p) => shiftsOf(p).map((s) => ({ ...s, _base: p.baseRate }))).sort((a, b) => b.start.localeCompare(a.start));
+  const all = load().flatMap((p) => shiftsOf(p).map((s) => ({ ...s, _base: effectiveBase(p).rate }))).sort((a, b) => b.start.localeCompare(a.start));
   if (!all.length) { app.innerHTML = '<div class="empty">No shifts yet. Add a payslip first.</div>'; return; }
   const months = new Map();
   for (const s of all) { const k = s.start.slice(0, 7); (months.get(k) || months.set(k, []).get(k)).push(s); }

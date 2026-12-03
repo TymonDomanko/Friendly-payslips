@@ -1,0 +1,74 @@
+                                                                                                       CARRIAGEWORKS LIMITED
+                                                                                                       ABN:                        00000000000
+                                                                                                       Period Starting:              23/11/2026
+                                                                                                       Period Ending:                29/11/2026
+                                                                                                       Date Paid:                    02/12/2026
+                                                                                                       Employee Id:                    1000001
+
+
+                                                                                                       Job Title:                      Technician
+                                                                                                       Base Pay Rate:             $37.96 Per Hour
+                                                                                                                          (includes $7.59 loading)
+                 Test Person                                                                       Hours Paid:                             52
+                 1 Test Street                                                                       Gross Earnings:                  $3,069.24
+                 TESTVILLE NSW 2000                                                                     Net Payment:                     $1,794.24
+                                                                                                       Super Payments:                    $240.38
+
+
+Pay Slip Components                                                       Hours/Units                 Rate           This Pay      Year To Date
+
+Wages and Earnings
+Casual Ordinary Hours                                                              31.50         $43.08               $1,357.02        $25,273.02
+     Notes: 23/11/2026 - 14:00 to 18:15. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            23/11/2026 - 18:45 to 22:30. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            24/11/2026 - 15:00 to 18:45. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            24/11/2026 - 19:15 to 23:00. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            26/11/2026 - 15:00 to 19:15. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            26/11/2026 - 19:45 to 23:30. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            27/11/2026 - 12:30 to 16:30. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            27/11/2026 - 17:00 to 21:00. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+Casual - Overtime x 2.0                                                            10.50         $86.15                 $904.58         $3,119.06
+     Notes: 28/11/2026 - 09:00 to 13:30. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            28/11/2026 - 14:00 to 18:30. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            28/11/2026 - 07:30 to 09:00. LGT-27-HOCKNEY (Senior Technician - LPA Level 8 - Casual)
+Casual - Sunday                                                                      7.50        $86.15                 $646.12         $3,152.82
+     Notes: 29/11/2026 - 08:00 to 11:45. PRG-2612-SEAAM (Senior Technician - LPA Level 8 - Casual)
+            29/11/2026 - 12:15 to 15:00. PRG-2612-SEAAM (Senior Technician - LPA Level 8 - Casual)
+            29/11/2026 - 15:00 to 16:00. PRG-2612-SEAAM (Senior Technician - LPA Level 8 - Casual)
+Casual - Overtime x 1.5                                                              2.50        $64.61                 $161.52         $2,770.85
+     Notes: 23/11/2026 - 22:30 to 23:00. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            26/11/2026 23:30 to 27/11/2026 00:00. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+            27/11/2026 - 21:30 to 23:00. PRG-2611-NAISDA (Senior Technician - LPA Level 8 - Casual)
+Casual - 00:00-07:00                                                                                                                      $765.13
+
+                                                                                                                      $3,069.24        $35,080.88
+
+Taxes
+PAYG                                                                                                                    $968.00         $9,857.00
+STSL                                                                                                                    $307.00         $2,349.00
+
+                                                                                                                      $1,275.00        $12,206.00
+
+Superannuation Breakdown
+SG                                                                                                                      $240.38         $3,502.92
+
+
+                                                                                                                            Employee Id: 1000001
+Superannuation Breakdown
+                                                                   $240.38       $3,502.92
+
+
+Bank Payments                                        Account      This Pay
+
+Test Person                              000000 - *****0000   $1,794.24
+
+
+Super Contributions                          Member Number        This Pay
+
+Test Super             Super Guarantee            *****0000    $240.38
+
+
+
+
+                                                                       Employee Id: 1000001
+
