@@ -398,7 +398,7 @@ function viewDetail(id) {
       <div class="stat"><b>${$$(tax)}</b><span>Tax (PAYG)</span></div>
       <div class="stat"><b>${$$(sup)}</b><span>Super</span></div>
     </div>
-    ${p.baseRate ? (() => { const b = effectiveBase(p); return `<div class="card sm">Base rate <b>${$$(b.rate)}/h</b>${b.loading ? ` (incl. ${$$(b.loading)} casual loading)` : ''}${b.raised ? `, the rate your ordinary hours were paid (the payslip header shows ${$$(b.header)}/h)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>`; })() : ''}
+    ${p.baseRate ? (() => { const b = effectiveBase(p); return `<div class="card sm">Base rate <b>${$$(b.rate)}/h</b>${b.loading ? ` (incl. ${$$(b.loading)} casual loading)` : ''}${b.level && Math.abs(b.rate - b.header) > 0.02 ? `, from the Level ${esc(b.level)} in your shift notes (the payslip header shows ${$$(b.header)}/h)` : b.raised ? `, the rate your ordinary hours were paid (the payslip header shows ${$$(b.header)}/h)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>`; })() : ''}
     ${checksCard(flags, shifts.length, rules, p.id)}
     <div class="seg"><button data-m="day" class="${mode === 'day' ? 'on' : ''}">By day</button><button data-m="type" class="${mode === 'type' ? 'on' : ''}">By pay type</button></div>
     ${body}

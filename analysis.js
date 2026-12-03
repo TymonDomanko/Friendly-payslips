@@ -9,7 +9,7 @@
 // loaded rate. That is above the award minimum (175% / 225% of the unloaded minimum rate), so the
 // expected rate used here is the higher of the two. Guideline minimum engagement is 4 hours (award 3).
 // It also adds a $21.20 meal allowance and late-night transport reimbursement.
-import { shiftsOf, effectiveBase } from './parser.js';
+import { shiftsOf, effectiveBase, LEVEL_MIN, LEVEL_FROM } from './parser.js';
 import { defaultMap, THROUGH } from './holidays.js';
 
 export const AWARD = {
@@ -17,7 +17,7 @@ export const AWARD = {
   ot1: 1.75, ot2: 2.25, penalty: 2.25, // × minimum hourly rate (casual, loading included)
   minDayHours: 3, mealAfterHours: 5, mealBreakMin: 30, restHours: 10, sundayMinHours: 4,
   // Production and Support Staff minimum hourly rates, Levels 1-8 (cl 11.1; Levels 7 and 8 are the award's table rows 8 and 10), from 1 Jul 2026. The level is read from each payslip's shift notes ("LPA Level 5").
-  levelMin: { 1: 25.74, 2: 27.55, 3: 28.89, 4: 29.45, 5: 30.37, 6: 31.30, 7: 33.31, 8: 34.46 }, levelFrom: '2026-07-01',
+  levelMin: LEVEL_MIN, levelFrom: LEVEL_FROM,
 };
 export const GUIDE = { ot1: 1.5, ot2: 2.0, penalty: 2.0, minDayHours: 4, mealAllowance: 21.20, lateAfter: '23:30', earlyBefore: '07:00' }; // × loaded rate
 export const BASIS = "Live Performance Award 2020 (casual, Production and Support staff) and Carriageworks' casual award guidelines";
@@ -241,14 +241,11 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
 
   if (ps.periodEnd > THROUGH) flag('info', 'Public holidays not checked', `The built-in NSW holiday list ends ${THROUGH.slice(8, 10)}/${THROUGH.slice(5, 7)}/${THROUGH.slice(0, 4)}. Add holidays after that under Holidays.`);
 
-  if (eb.raised) flag('info', 'Paid above the base rate shown', `Ordinary hours were paid ${$(eb.rate)}/h but the payslip header says ${$(eb.header)}/h. That is expected when you work at a higher level for a pay period. The checks above use ${$(eb.rate)}/h.`);
-
-  // Base rate vs award minimum for the level named on the payslip (Production and Support Levels 1-8, after the 1 Jul 2026 increase).
-  const level = (shifts.map((s) => (s.role || '').match(/Level\s*(\d)/i)).find(Boolean) || [])[1];
-  const lvMin = AWARD.levelMin[level];
-  if (lvMin && ps.periodEnd >= AWARD.levelFrom && minRate < lvMin - 0.011) {
-    flag('warn', 'Base rate below award', `Minimum rate ${$(minRate)}/h (before 25% loading); Level ${level} Production and Support is ${$(lvMin)}/h from 1 July 2026 (cl 11.1).`);
-  }
+  // Rates from the level named in the shift notes (Production and Support Levels 1-8, from 1 Jul 2026).
+  if (eb.levelRate) {
+    if (eb.below) flag('warn', 'Base rate below award', `Your shift notes say Level ${eb.level}, which is ${$(LEVEL_MIN[eb.level])}/h (cl 11.1) or ${$(eb.levelRate)}/h with the 25% casual loading, but ordinary hours were paid ${$(eb.paid)}/h. The checks use ${$(eb.levelRate)}/h.`);
+    else if (Math.abs(eb.rate - eb.header) > 0.02) flag('info', 'Rate taken from your shift notes', `Your shift notes say Level ${eb.level}: ${$(LEVEL_MIN[eb.level])}/h plus 25% casual loading is ${$(eb.levelRate)}/h, and ordinary hours were paid ${$(eb.rate)}/h. The payslip header still shows ${$(eb.header)}/h, so the checks use ${$(eb.rate)}/h.`);
+  } else if (eb.raised) flag('info', 'Paid above the base rate shown', `Ordinary hours were paid ${$(eb.rate)}/h but the payslip header says ${$(eb.header)}/h. The checks use ${$(eb.rate)}/h.`);
 
   // Rate arithmetic and note totals.
   for (const e of ps.earnings) {
