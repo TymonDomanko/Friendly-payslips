@@ -133,5 +133,5 @@ main,.top{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16p
 .checkedline{color:var(--good);font-weight:600;margin-top:4px}
 .chk-list{margin:6px 0;padding-left:18px}
 #pqtext{width:100%;box-sizing:border-box;margin:6px 0;font:inherit;font-size:14px}
-.flag.note{padding:10px 14px}.flag.note summary{color:var(--ink);font-weight:700;font-size:15px;list-style:none;cursor:pointer;display:block}.flag.note summary::-webkit-details-marker{display:none}.flag.note summary::after{content:"▾";float:right;color:var(--mute)}.flag.note[open] summary::after{content:"▴"}.flag.note[open] summary{margin-bottom:6px}
+.flag.note{padding:10px 14px}.flag.note summary{color:var(--ink);font-weight:700;font-size:15px;list-style:none;cursor:pointer;display:flex;gap:10px;align-items:flex-start;justify-content:space-between}.flag.note summary::-webkit-details-marker{display:none}.flag.note summary::after{content:"▾";color:var(--mute);flex:none}.flag.note[open] summary::after{content:"▴"}.flag.note[open] summary{margin-bottom:6px}
 .flag.note{margin-top:0}
