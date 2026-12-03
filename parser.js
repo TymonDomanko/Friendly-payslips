@@ -35,8 +35,26 @@ export function parseShift(line) {
   return { start, end, hours, code, role };
 }
 
+// Some PDF text extractors (e.g. iPhone Shortcuts) put every table cell on its own line. Re-join a label with its
+// numbers: a line that is just a number/amount is appended to the line above until that row has all its amounts.
+const SECTION_HEADS = [/^Wages and Earnings\b/i, /^Taxes\b/i, /^Deductions\b/i, /^Superannuation Breakdown\b/i, /^Reimbursements\b/i, /^Bank Payments\b/i, /^Super Contributions\b/i];
+export function mergeFragments(lines) {
+  const out = [];
+  let expected = 2, section = null;
+  const moneyCount = (l) => l.split(' ').filter((t) => /^-?\$/.test(t)).length;
+  for (const l of lines) {
+    const hi = SECTION_HEADS.findIndex((re) => re.test(l));
+    if (hi >= 0) { section = hi; expected = hi === 0 ? 3 : 2; out.push(l); continue; }
+    const pure = /^-?\$?-?[\d,]+(\.\d+)?%?$/.test(l);
+    if (pure && out.length && moneyCount(out[out.length - 1]) < expected && !SECTION_HEADS.some((re) => re.test(out[out.length - 1]))) {
+      out[out.length - 1] += ' ' + l;
+    } else out.push(l);
+  }
+  return out;
+}
+
 export function parsePayslipText(text) {
-  const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const lines = mergeFragments(text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean));
   const flat = lines.join('\n');
   const grab = (re) => { const m = flat.match(re); return m ? m[1].trim() : null; };
 

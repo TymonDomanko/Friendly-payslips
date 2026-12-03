@@ -1,8 +1,8 @@
 // Service worker: offline app shell + receives payslips shared from other apps (Web Share Target).
-const VERSION = 'v4';
+const VERSION = 'v6';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'parser.js', 'analysis.js', 'holidays.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-  'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs'];
+  'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/polyfills.mjs', 'vendor/worker.mjs', 'icons/icon-180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open('shell-' + VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
