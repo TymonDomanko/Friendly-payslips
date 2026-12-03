@@ -1,0 +1,220 @@
+import { parsePayslipText, validate, shiftsOf, friendlyType } from './parser.js';
+
+const $ = (s) => document.querySelector(s);
+const app = $('#app');
+const KEY = 'friendly-payslips.v1';
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const aud = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
+const $$ = (n) => (n == null ? '–' : aud.format(n));
+const hrs = (h) => (h == null ? '–' : (Math.round(h * 100) / 100).toString() + ' h');
+const dt = (iso, o) => new Date(iso.slice(0, 10) + 'T00:00:00').toLocaleDateString('en-AU', o);
+const dShort = (iso) => dt(iso, { day: 'numeric', month: 'short', year: 'numeric' });
+const dDay = (iso) => dt(iso, { weekday: 'long', day: 'numeric', month: 'short' });
+const hm = (iso) => iso.slice(11, 16);
+
+// ---------- storage ----------
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+const save = (list) => localStorage.setItem(KEY, JSON.stringify(list));
+const sorted = (list) => [...list].sort((a, b) => (b.periodEnd || '').localeCompare(a.periodEnd || ''));
+
+function addPayslip(ps) {
+  const list = load().filter((p) => p.id !== ps.id);
+  list.push(ps);
+  save(list);
+}
+
+// ---------- toast ----------
+let tt;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 3500); }
+
+// ---------- PDF reading ----------
+let pdfjs;
+async function getPdfjs() {
+  if (!pdfjs) {
+    pdfjs = await import('./vendor/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
+  }
+  return pdfjs;
+}
+
+export async function pdfToText(buf) {
+  const lib = await getPdfjs();
+  const pdf = await lib.getDocument({ data: buf }).promise;
+  const out = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const { items } = await page.getTextContent();
+    const rows = [];
+    for (const it of items) {
+      if (!it.str || !it.str.trim()) continue;
+      const y = it.transform[5], x = it.transform[4];
+      let row = rows.find((r) => Math.abs(r.y - y) < 3);
+      if (!row) rows.push((row = { y, items: [] }));
+      row.items.push({ x, w: it.width, s: it.str });
+    }
+    rows.sort((a, b) => b.y - a.y);
+    for (const r of rows) {
+      r.items.sort((a, b) => a.x - b.x);
+      let line = '', end = null;
+      for (const it of r.items) {
+        line += (end != null && it.x - end < 1 ? '' : ' ') + it.s;
+        end = it.x + it.w;
+      }
+      out.push(line.trim());
+    }
+  }
+  return out.join('\n');
+}
+
+async function importPdfBuffer(buf, name) {
+  const text = await pdfToText(buf);
+  return importText(text, name);
+}
+function importText(text, name = 'payslip') {
+  const ps = parsePayslipText(text);
+  const problems = validate(ps);
+  if (problems.length) throw new Error(`Couldn't read ${name}: ${problems.join(', ')}.`);
+  addPayslip(ps);
+  return ps;
+}
+
+async function importFiles(files) {
+  let last = null, ok = 0;
+  for (const f of files) {
+    try { last = await importPdfBuffer(await f.arrayBuffer(), f.name); ok++; }
+    catch (e) { console.error(e); toast(e.message || 'Could not read that file'); }
+  }
+  if (ok) { toast(`Added ${ok} payslip${ok > 1 ? 's' : ''}`); location.hash = ok === 1 && last ? '#/p/' + encodeURIComponent(last.id) : '#/'; render(); }
+}
+
+async function readSharedInbox() {
+  if (!('caches' in window)) return;
+  const cache = await caches.open('shared-inbox');
+  const keys = await cache.keys();
+  const files = [];
+  for (const k of keys) { const r = await cache.match(k); files.push({ name: 'shared payslip', arrayBuffer: () => r.arrayBuffer() }); await cache.delete(k); }
+  if (files.length) await importFiles(files);
+}
+
+// ---------- helpers for display ----------
+function badge(s) {
+  const m = s.mult;
+  let cls = 'mo', txt = s.type;
+  if (/\d{2}:\d{2}-\d{2}:\d{2}/.test(s.type)) cls = 'mn';
+  else if (m != null && Math.abs(m - 1) < 0.01) { cls = 'm1'; txt = 'Ordinary'; }
+  else if (m != null && Math.abs(m - 1.5) < 0.01) cls = 'm15';
+  else if (m != null && Math.abs(m - 2) < 0.01) cls = 'm2';
+  return `<span class="badge ${cls}">${esc(txt)}${m != null && !/Ordinary/i.test(txt) && !/x\s*\d/i.test(txt) ? ' ×' + (Math.round(m * 100) / 100) : ''}</span>`;
+}
+
+function shiftRow(s, showDate) {
+  return `<div class="shift">
+    <div class="t">${showDate ? esc(dShort(s.start)) + ' · ' : ''}${hm(s.start)} – ${hm(s.end)}${s.end.slice(0, 10) !== s.start.slice(0, 10) ? ' <span class="mute sm">(+1 day)</span>' : ''}${badge(s)}</div>
+    <div class="pay num">${$$(s.pay)}</div>
+    <div class="meta">${hrs(s.hours)} @ ${$$(s.rate)}/h · ${esc(s.code)}${s.role ? ' · ' + esc(s.role.split(' - ')[0]) : ''}</div>
+  </div>`;
+}
+
+function dayCards(shifts, showWeekday = true) {
+  const days = new Map();
+  for (const s of shifts) { const d = s.start.slice(0, 10); (days.get(d) || days.set(d, []).get(d)).push(s); }
+  return [...days].map(([d, ss]) => {
+    const h = ss.reduce((a, s) => a + s.hours, 0), p = ss.reduce((a, s) => a + (s.pay || 0), 0);
+    return `<div class="card day"><div class="dayhead"><span>${esc(showWeekday ? dDay(d) : dShort(d))}</span><span class="num"><small>${hrs(h)} · </small>${$$(p)}</span></div>${ss.map((s) => shiftRow(s)).join('')}</div>`;
+  }).join('');
+}
+
+// ---------- views ----------
+function viewList() {
+  const list = sorted(load());
+  const items = list.map((p) => `<a class="card" href="#/p/${encodeURIComponent(p.id)}">
+    <div class="row"><b>${esc(dShort(p.periodStart))} – ${esc(dShort(p.periodEnd))}</b><span class="num"><b>${$$(p.net)}</b> <span class="mute sm">net</span></span></div>
+    <div class="row mute sm"><span>${esc(p.employer)} · paid ${p.datePaid ? esc(dShort(p.datePaid)) : '–'}</span><span class="num">${hrs(p.hoursPaid)} · ${$$(p.gross)} gross</span></div>
+  </a>`).join('');
+  app.innerHTML = `
+    <div class="drop" id="drop"><p><b>Share a payslip PDF here</b><br><span class="mute sm">From Employment Hero tap <b>Share</b> and pick Friendly Payslips, or choose a file.</span></p>
+      <button class="btn" id="pick">Choose payslip PDF</button>
+      <details><summary>PDF not working? Paste the text instead</summary>
+        <textarea id="paste" placeholder="Select all on the payslip preview, copy and paste here"></textarea>
+        <button class="btn ghost" id="pastego">Read pasted text</button></details></div>
+    ${items || '<div class="empty">No payslips yet.</div>'}
+    <p class="privacy">Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
+  $('#pick').onclick = () => $('#file').click();
+  $('#pastego').onclick = () => { try { const p = importText($('#paste').value); toast('Added payslip'); location.hash = '#/p/' + encodeURIComponent(p.id); } catch (e) { toast(e.message); } };
+  const drop = $('#drop');
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); importFiles([...e.dataTransfer.files]); };
+}
+
+let mode = 'day';
+function viewDetail(id) {
+  const p = load().find((x) => x.id === id);
+  if (!p) { app.innerHTML = '<a class="back" href="#/">‹ Back</a><div class="empty">Payslip not found.</div>'; return; }
+  const shifts = shiftsOf(p);
+  const tax = p.taxes.reduce((a, t) => a + t.amount, 0);
+  const sup = p.supers.reduce((a, t) => a + t.amount, 0) || p.superPaid;
+  const body = mode === 'day'
+    ? (shifts.length ? dayCards(shifts) : '<div class="empty">No shift details on this payslip.</div>')
+    : `<div class="card"><table><tr><th>Pay type</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Pay</th></tr>
+      ${p.earnings.map((e) => `<tr><td>${esc(friendlyType(e.label))}${p.baseRate && e.rate ? ` <span class="mute sm">×${Math.round(e.rate / p.baseRate * 100) / 100}</span>` : ''}</td><td class="r num">${e.hours ?? ''}</td><td class="r num">${e.rate ? $$(e.rate) : ''}</td><td class="r num">${$$(e.amount)}</td></tr>`).join('')}
+      <tr class="tot"><td>Gross</td><td class="r num">${p.hoursPaid ?? ''}</td><td></td><td class="r num">${$$(p.gross)}</td></tr></table></div>`;
+  app.innerHTML = `<a class="back" href="#/">‹ All payslips</a>
+    <h1>${esc(dShort(p.periodStart))} – ${esc(dShort(p.periodEnd))}</h1>
+    <div class="mute sm">${esc(p.employer)}${p.jobTitle ? ' · ' + esc(p.jobTitle) : ''} · paid ${p.datePaid ? esc(dShort(p.datePaid)) : '–'}</div>
+    <div class="stats">
+      <div class="stat net"><b>${$$(p.net)}</b><span>Take-home</span></div>
+      <div class="stat"><b>${$$(p.gross)}</b><span>Gross</span></div>
+      <div class="stat"><b>${p.hoursPaid ?? '–'}</b><span>Hours</span></div>
+      <div class="stat"><b>${p.gross && p.hoursPaid ? $$(p.gross / p.hoursPaid) : '–'}</b><span>Avg / hour</span></div>
+      <div class="stat"><b>${$$(tax)}</b><span>Tax (PAYG)</span></div>
+      <div class="stat"><b>${$$(sup)}</b><span>Super</span></div>
+    </div>
+    ${p.baseRate ? `<div class="card sm">Base rate <b>${$$(p.baseRate)}/h</b>${p.loading ? ` (incl. ${$$(p.loading)} casual loading)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>` : ''}
+    <div class="seg"><button data-m="day" class="${mode === 'day' ? 'on' : ''}">By day</button><button data-m="type" class="${mode === 'type' ? 'on' : ''}">By pay type</button></div>
+    ${body}
+    <p class="mute sm">Per-shift pay is hours × rate, so it may differ from the payslip by a few cents.</p>
+    <button class="btn ghost danger" id="del">Remove this payslip</button>`;
+  document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { mode = b.dataset.m; viewDetail(id); }));
+  $('#del').onclick = () => { if (confirm('Remove this payslip from this device?')) { save(load().filter((x) => x.id !== id)); location.hash = '#/'; } };
+}
+
+function viewShifts() {
+  const all = load().flatMap((p) => shiftsOf(p).map((s) => ({ ...s, _base: p.baseRate }))).sort((a, b) => b.start.localeCompare(a.start));
+  if (!all.length) { app.innerHTML = '<div class="empty">No shifts yet. Add a payslip first.</div>'; return; }
+  const months = new Map();
+  for (const s of all) { const k = s.start.slice(0, 7); (months.get(k) || months.set(k, []).get(k)).push(s); }
+  app.innerHTML = `<div class="row"><h1>All shifts</h1><button class="btn ghost" id="csv">Export CSV</button></div>
+    ${[...months].map(([k, ss]) => {
+      const h = ss.reduce((a, s) => a + s.hours, 0), p = ss.reduce((a, s) => a + (s.pay || 0), 0);
+      const newestFirst = [...ss].reverse(); // within a month show in date order, months newest first
+      return `<div class="mon row"><span>${esc(dt(k + '-01', { month: 'long', year: 'numeric' }))}</span><span class="mute sm num">${hrs(h)} · ${$$(p)}</span></div>${dayCards(newestFirst)}`;
+    }).join('')}`;
+  $('#csv').onclick = () => {
+    const rows = [['Date', 'Start', 'End', 'Hours', 'Pay type', 'Rate', 'Multiplier', 'Est pay', 'Project', 'Role']];
+    for (const s of [...all].reverse()) rows.push([s.start.slice(0, 10), hm(s.start), hm(s.end), s.hours, s.type, s.rate, s.mult?.toFixed(2) ?? '', s.pay?.toFixed(2) ?? '', s.code, s.role]);
+    const csv = rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'shifts.csv'; a.click();
+  };
+}
+
+function render() {
+  const h = location.hash || '#/';
+  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (h.startsWith('#/shifts') ? 'shifts' : 'payslips')));
+  window.scrollTo(0, 0);
+  if (h.startsWith('#/p/')) viewDetail(decodeURIComponent(h.slice(4)));
+  else if (h.startsWith('#/shifts')) viewShifts();
+  else viewList();
+}
+
+$('#file').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };
+window.addEventListener('hashchange', render);
+window.__app = { importText, render, pdfToText };
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+render();
+if (new URLSearchParams(location.search).has('shared')) {
+  history.replaceState(null, '', location.pathname + location.hash);
+  navigator.serviceWorker?.ready.then(readSharedInbox);
+  readSharedInbox();
+}
