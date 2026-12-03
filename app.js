@@ -1,6 +1,5 @@
 import { parsePayslipText, validate, shiftsOf, friendlyType } from './parser.js';
 import { analyse, blocks } from './analysis.js';
-import { parseIcs, mergeRoster, restoreRoster, compareRoster } from './roster.js';
 import { holidayMap, BUILTIN, SOURCE, THROUGH } from './holidays.js';
 
 const $ = (s) => document.querySelector(s);
@@ -21,9 +20,7 @@ const save = (list) => localStorage.setItem(KEY, JSON.stringify(list));
 const HKEY = 'friendly-payslips.holidays.v1';
 const loadHol = () => { try { return JSON.parse(localStorage.getItem(HKEY)) || { added: [], removed: [] }; } catch { return { added: [], removed: [] }; } };
 const saveHol = (h) => localStorage.setItem(HKEY, JSON.stringify(h));
-const RKEY = 'friendly-payslips.roster.v1';
-const loadRoster = () => { try { const r = JSON.parse(localStorage.getItem(RKEY)); return Array.isArray(r) ? r : []; } catch { return []; } };
-const saveRoster = (r) => localStorage.setItem(RKEY, JSON.stringify(r));
+try { localStorage.removeItem('friendly-payslips.roster.v1'); } catch {} // clear any roster saved by an earlier version
 const hols = () => holidayMap(loadHol());
 const sorted = (list) => [...list].sort((a, b) => (b.periodEnd || '').localeCompare(a.periodEnd || ''));
 
@@ -214,33 +211,6 @@ function installCard() {
   if (!installEvt || standalone) return '';
   return `<div class="card row"><div><b>Install the app</b><div class="mute sm">Then you can Share payslips straight into it.</div></div><button class="btn" id="install">Install</button></div>`;
 }
-function rosterImportCard() {
-  const r = loadRoster();
-  const live = r.filter((e) => !e.removed);
-  const lastIn = r.reduce((a, e) => ((e.last || '') > a ? e.last : a), '');
-  const span = r.length ? `${live.length} shift${live.length !== 1 ? 's' : ''}, ${dShort(r[0].start)} to ${dShort(r[r.length - 1].start)}${lastIn ? `, last imported ${dShort(lastIn)} ${hm(lastIn)}` : ''}` : 'Not imported yet';
-  return `<div class="card"><div class="row backup"><div><b>Deputy roster</b><div class="mute sm">${esc(span)}. Import your Deputy calendar (.ics) and each payslip is checked against your rostered shifts. Import often (daily is best): a shift cancelled or changed with under 24 hours' notice can only be spotted if it was seen before it changed.</div></div>
-    <span style="display:flex;gap:8px"><button class="btn ghost" id="rimp">Import</button>${r.length ? '<button class="btn ghost danger" id="rclr">Clear</button>' : ''}</span></div></div>`;
-}
-async function importRoster(file) {
-  try {
-    const events = parseIcs(await file.text());
-    if (!events.length) return toast("No shifts found. Use the .ics calendar file from Deputy.");
-    saveRoster(mergeRoster(loadRoster(), events));
-    toast(`Roster updated: ${events.length} shift${events.length > 1 ? 's' : ''} read`);
-    render();
-  } catch { toast('Could not read that calendar file'); }
-}
-function rosterCard(p) {
-  const c = compareRoster(p, loadRoster());
-  const imp = '<button class="btn ghost" id="rimp">Import Deputy roster</button>';
-  if (c.state === 'none') return `<h2>Roster check</h2><div class="card sm"><div>Import your Deputy calendar to check these shifts against what you were rostered.</div><p>${imp}</p></div>`;
-  if (c.state === 'outside') return `<h2>Roster check</h2><div class="card sm"><div>Your imported roster has no shifts in this pay period (it covers ${esc(dShort(c.from))} to ${esc(dShort(c.to))}). Import a newer calendar file.</div><p>${imp}</p></div>`;
-  const ok = c.flags.length ? '' : `<div class="card sm"><b>✓ Matches your roster.</b> All ${c.total} rostered shift${c.total > 1 ? 's' : ''} on this payslip were paid as rostered.</div>`;
-  const card = (f) => `<div class="card flag ${f.level}"><b>${f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div></div>`;
-  return `<h2>Roster check</h2>${ok}${c.flags.map(card).join('')}<p class="mute sm">Compared with the shifts in your Deputy roster for ${esc(dShort(p.periodStart))} to ${esc(dShort(p.periodEnd))}. The full rostered shift is paid even if you finish early, so paying less than the roster is flagged. Paying more is fine, for example if you worked past the finish.</p>`;
-}
-
 function setupCard(hasPayslips) {
   const ios = `<ol class="sm steps"><li><b>Add to Home Screen first:</b> in Safari tap Share, then Add to Home Screen, and open it from there. Your payslips are stored in that app, and Safari and the home screen app don't share data.</li>
     <li><b>Each payslip:</b> in Employment Hero tap Share, choose <b>Save to Files</b>, then open this app and tap <b>Choose payslip PDF</b>.</li>
@@ -268,15 +238,11 @@ function viewList() {
     ${items ? `<div class="plist">${items}</div>` : '<div class="empty">No payslips yet.</div>'}
     <div class="card"><div class="row backup"><div><b>Backup</b><div class="mute sm">Save all payslips to a file, or restore them on another device.</div></div>
       <span style="display:flex;gap:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore</button></span></div></div>
-    ${rosterImportCard()}
     <p class="privacy"><a href="#" id="howto">How it works</a> · <a href="#/privacy">Privacy</a> · Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
   $('#pick').onclick = () => $('#file').click();
   const inst = $('#install');
   if (inst) inst.onclick = async () => { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); };
   $('#pastego').onclick = () => { try { const p = importText($('#paste').value); toast('Added payslip'); location.hash = '#/p/' + encodeURIComponent(p.id); } catch (e) { toast(e.message); } };
-  $('#rimp').onclick = () => $('#rosterfile').click();
-  const rclr = $('#rclr');
-  if (rclr) rclr.onclick = () => { if (confirm('Clear the imported roster from this device?')) { localStorage.removeItem(RKEY); render(); } };
   $('#howto').onclick = (e) => { e.preventDefault(); tour(); };
   $('#bk').onclick = backup;
   $('#rs').onclick = () => $('#restore').click();
@@ -289,7 +255,7 @@ function viewList() {
 async function backup() {
   const list = load();
   if (!list.length) return toast('Nothing to back up yet');
-  const blob = new Blob([JSON.stringify({ app: 'friendly-payslips', version: 1, payslips: list, holidays: loadHol(), roster: loadRoster() }, null, 1)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'friendly-payslips', version: 1, payslips: list, holidays: loadHol() }, null, 1)], { type: 'application/json' });
   if (await saveBlob(blob, `payslips-backup-${new Date().toISOString().slice(0, 10)}.json`)) toast(`Backed up ${list.length} payslip${list.length > 1 ? 's' : ''}`);
 }
 
@@ -306,7 +272,6 @@ async function restore(file) {
       const cur = loadHol();
       saveHol({ added: [...cur.added.filter((a) => !data.holidays.added.some((b) => b.date === a.date)), ...data.holidays.added.filter((b) => b && b.date)], removed: [...new Set([...cur.removed, ...data.holidays.removed])] });
     }
-    if (Array.isArray(data.roster)) saveRoster(restoreRoster(loadRoster(), data.roster.filter((e) => e && e.id && e.start && e.end)));
     toast(`Restored ${good.length} payslip${good.length > 1 ? 's' : ''}`);
     render();
   } catch { toast("That file isn't a Friendly Payslips backup"); }
@@ -339,7 +304,7 @@ function viewPrivacy() {
     <div class="card priv"><h3>What the site host can see</h3>
       <p>The app is a set of static files on GitHub Pages. Like any website, GitHub can see ordinary visit information such as your IP address and which files were loaded. It cannot see your payslips because they never leave this device.</p></div>
     <div class="card priv"><h3>What is stored on this device</h3><ul>
-      <li>Your payslips (${n} now), any edits to the holiday list, and your Deputy roster if you import one (${loadRoster().length} shifts now).</li>
+      <li>Your payslips (${n} now), and any edits to the holiday list.</li>
       <li>A shared PDF waits briefly in a temporary cache after you use Share on Android, and is deleted as soon as it is read.</li>
       <li>The app asks the browser to keep this data so it isn't cleared when storage runs low. Browsers may decline.</li>
       <li>Anyone who can unlock this device and open the app can read your payslips.</li></ul></div>
@@ -349,11 +314,11 @@ function viewPrivacy() {
       <li>The optional iPhone Shortcut briefly puts payslip text in the address bar. The app removes it from the address bar and history straight away.</li>
       <li>On a shared computer, clear the data below when you finish.</li></ul></div>
     <div class="card priv"><h3>Delete everything</h3>
-      <p>Removes all payslips, holiday edits, the imported roster and the first-time walkthrough flag from this device. This can't be undone, so back up first if you want a copy.</p>
+      <p>Removes all payslips, holiday edits and the first-time walkthrough flag from this device. This can't be undone, so back up first if you want a copy.</p>
       <button class="btn ghost danger" id="wipe">Delete all data from this device</button></div>`;
   $('#wipe').onclick = async () => {
     if (!confirm('Delete all payslips and settings from this device? This cannot be undone.')) return;
-    [KEY, HKEY, RKEY, TOUR_KEY].forEach((k) => localStorage.removeItem(k));
+    [KEY, HKEY, TOUR_KEY].forEach((k) => localStorage.removeItem(k));
     try { await caches.delete('shared-inbox'); } catch {}
     toast('All data deleted');
     location.hash = '#/';
@@ -419,15 +384,12 @@ function viewDetail(id) {
     </div>
     ${p.baseRate ? `<div class="card sm">Base rate <b>${$$(p.baseRate)}/h</b>${p.loading ? ` (incl. ${$$(p.loading)} casual loading)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>` : ''}
     ${checksCard(flags, shifts.length, rules)}
-    ${rosterCard(p)}
     <div class="seg"><button data-m="day" class="${mode === 'day' ? 'on' : ''}">By day</button><button data-m="type" class="${mode === 'type' ? 'on' : ''}">By pay type</button></div>
     ${body}
     <p class="mute sm">Per-shift pay is hours × rate, so it may differ from the payslip by a few cents.</p>
     <button class="btn ghost danger" id="del">Remove this payslip</button>`;
   document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { mode = b.dataset.m; viewDetail(id); }));
   $('#prt').onclick = () => window.print();
-  const rimp = $('#rimp');
-  if (rimp) rimp.onclick = () => $('#rosterfile').click();
   $('#del').onclick = () => { if (confirm('Remove this payslip from this device?')) { save(load().filter((x) => x.id !== id)); location.hash = '#/'; } };
 }
 
@@ -523,7 +485,6 @@ function render() {
 }
 
 $('#file').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };
-$('#rosterfile').onchange = (e) => { if (e.target.files[0]) importRoster(e.target.files[0]); e.target.value = ''; };
 $('#restore').onchange = (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; };
 window.addEventListener('hashchange', render);
 
