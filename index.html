@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<title>Friendly Payslips</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/">Friendly Payslips</a>
+  <nav id="tabs">
+    <a href="#/" data-tab="payslips">Payslips</a>
+    <a href="#/shifts" data-tab="shifts">All shifts</a>
+  </nav>
+</header>
+<main id="app"></main>
+<div id="toast" role="status"></div>
+<input id="file" type="file" accept="application/pdf,.pdf" multiple hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,128 @@
+// Parses the text of an Employment Hero payslip into structured data.
+// Pure functions only, so it runs in the browser and in Node tests.
+
+const M = '(-?\\$?-?[\\d,]+\\.\\d{2})';
+const ROW4 = new RegExp(`^(.+?)\\s+([\\d,]+(?:\\.\\d+)?)\\s+${M}\\s+${M}\\s+${M}$`);
+const ROW2 = new RegExp(`^(.+?)\\s+${M}\\s+${M}$`);
+const SHIFT = /(\d{2}\/\d{2}\/\d{4})\s*-?\s*(\d{1,2}:\d{2})\s+to\s+(?:(\d{2}\/\d{2}\/\d{4})\s+)?(\d{1,2}:\d{2})\.?\s*(.*)$/;
+
+export const money = (s) => {
+  if (s == null) return null;
+  const neg = /-/.test(s);
+  const n = parseFloat(String(s).replace(/[^\d.]/g, ''));
+  return Number.isNaN(n) ? null : neg ? -n : n;
+};
+const isoDate = (dmy) => { const [d, m, y] = dmy.split('/'); return `${y}-${m}-${d}`; };
+const pad = (t) => (t.length === 4 ? '0' + t : t);
+const ms = (iso) => { const [d, t] = iso.split('T'); const [y, mo, da] = d.split('-').map(Number); const [h, mi] = t.split(':').map(Number); return Date.UTC(y, mo - 1, da, h, mi); };
+
+export function parseShift(line) {
+  const m = line.match(SHIFT);
+  if (!m) return null;
+  const startDate = isoDate(m[1]);
+  const start = `${startDate}T${pad(m[2])}`;
+  let endDate = m[3] ? isoDate(m[3]) : startDate;
+  let end = `${endDate}T${pad(m[4])}`;
+  if (ms(end) < ms(start)) { // overnight with no explicit end date
+    const d = new Date(ms(startDate + 'T00:00') + 86400000).toISOString().slice(0, 10);
+    end = `${d}T${pad(m[4])}`;
+  }
+  const hours = (ms(end) - ms(start)) / 3600000;
+  let detail = (m[5] || '').trim();
+  let code = detail, role = '';
+  const p = detail.match(/^(\S+)\s*\((.*)\)\s*$/);
+  if (p) { code = p[1]; role = p[2]; }
+  return { start, end, hours, code, role };
+}
+
+export function parsePayslipText(text) {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const flat = lines.join('\n');
+  const grab = (re) => { const m = flat.match(re); return m ? m[1].trim() : null; };
+
+  const ps = {
+    employer: null, abn: grab(/ABN:?\s*([\d ]{9,})/),
+    periodStart: null, periodEnd: null, datePaid: null,
+    employeeId: grab(/Employee Id:?\s*(\d+)/),
+    jobTitle: grab(/Job Title:?\s*([^\n]+?)(?=\s+Base Pay|\n|$)/),
+    baseRate: money(grab(/Base Pay Rate:?\s*(\$[\d,.]+)/)),
+    loading: money(grab(/includes\s*(\$[\d,.]+)\s*loading/)),
+    hoursPaid: money(grab(/Hours Paid:?\s*([\d,.]+)/)),
+    gross: money(grab(/Gross Earnings:?\s*(-?\$[\d,.]+)/)),
+    net: money(grab(/Net Payment:?\s*(-?\$[\d,.]+)/)),
+    superPaid: money(grab(/Super Payments:?\s*(-?\$[\d,.]+)/)),
+    earnings: [], taxes: [], deductions: [], supers: [],
+  };
+  for (const [k, label] of [['periodStart', 'Period Starting'], ['periodEnd', 'Period Ending'], ['datePaid', 'Date Paid']]) {
+    const d = grab(new RegExp(label + ':?\\s*(\\d{2}/\\d{2}/\\d{4})'));
+    ps[k] = d ? isoDate(d) : null;
+  }
+  const ai = lines.findIndex((l) => /ABN:?/.test(l));
+  if (ai > 0) ps.employer = lines.slice(0, ai).reverse().find((l) => /[A-Za-z]{3}/.test(l) && !/Pay Slip/i.test(l)) || null;
+  if (!ps.employer) ps.employer = 'Employer';
+
+  let section = null, cur = null;
+  const headings = [
+    [/^Wages and Earnings\b/i, 'earnings'], [/^Taxes\b/i, 'taxes'], [/^Deductions\b/i, 'deductions'],
+    [/^Superannuation Breakdown\b/i, 'supers'], [/^Reimbursements\b/i, 'reimb'],
+    [/^Bank Payments\b/i, null], [/^Super Contributions\b/i, null],
+  ];
+  for (const line of lines) {
+    const h = headings.find(([re]) => re.test(line));
+    if (h) { section = h[1]; cur = null; continue; }
+    if (!section) continue;
+    if (/^Pay Slip Components/i.test(line)) continue;
+
+    if (section === 'earnings') {
+      const hasNotes = /^Notes:/i.test(line) || /^\d{2}\/\d{2}\/\d{4}/.test(line);
+      if (hasNotes && cur) {
+        const sh = parseShift(line);
+        if (sh) cur.shifts.push(sh);
+        else cur.notes.push(line.replace(/^Notes:\s*/i, ''));
+        continue;
+      }
+      let m = line.match(ROW4);
+      if (m) {
+        cur = { label: m[1], hours: money(m[2]), rate: money(m[3]), amount: money(m[4]), ytd: money(m[5]), shifts: [], notes: [] };
+        ps.earnings.push(cur);
+        continue;
+      }
+      m = line.match(ROW2);
+      if (m) { cur = { label: m[1], hours: null, rate: null, amount: money(m[2]), ytd: money(m[3]), shifts: [], notes: [] }; ps.earnings.push(cur); }
+    } else if (section) {
+      const m = line.match(ROW2);
+      if (m && ps[section]) ps[section].push({ label: m[1], amount: money(m[2]), ytd: money(m[3]) });
+    }
+  }
+  ps.id = [ps.employeeId, ps.periodStart, ps.periodEnd].join('_');
+  ps.ytdGross = ps.earnings.reduce((a, e) => a + (e.ytd || 0), 0) || null;
+  return ps;
+}
+
+export function validate(ps) {
+  const problems = [];
+  if (!ps.periodStart || !ps.periodEnd) problems.push('pay period not found');
+  if (!ps.earnings.length) problems.push('no earnings lines found');
+  return problems;
+}
+
+// "Casual - Overtime x 1.5" -> "Overtime x 1.5"; "Casual Ordinary Hours" -> "Ordinary"
+export function friendlyType(label) {
+  let s = label.replace(/^Casual\s*-?\s*/i, '').replace(/\bHours\b/i, '').trim();
+  return s || label;
+}
+
+// All shifts of a payslip with pay type, rate, multiplier and estimated pay.
+export function shiftsOf(ps) {
+  const out = [];
+  for (const e of ps.earnings) {
+    for (const s of e.shifts) {
+      out.push({
+        ...s, type: friendlyType(e.label), rate: e.rate,
+        mult: e.rate && ps.baseRate ? e.rate / ps.baseRate : null,
+        pay: e.rate ? s.hours * e.rate : null, payslipId: ps.id,
+      });
+    }
+  }
+  return out.sort((a, b) => a.start.localeCompare(b.start));
+}
