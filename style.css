@@ -119,5 +119,3 @@ main,.top{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16p
 @media print{#tour{display:none}}
 
 .priv h3{margin:0 0 8px;font-size:16px}.priv ul,.priv ol{margin:0;padding-left:20px}.priv li{margin-bottom:6px}.priv p{margin:0 0 10px}
-
-.sync{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 6px}.sync input{flex:1 1 220px;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
