@@ -227,11 +227,11 @@ function overnightRow(b) {
   </div>`;
 }
 
-function dayCards(shifts, showWeekday = true) {
+function dayCards(shifts, showWeekday = true, newestFirst = false) {
   // Join pieces that run back-to-back (e.g. Sat 21:30-00:00 + Sun 00:00-02:00) so overnight work shows once, under the day it started.
   const days = new Map();
   for (const b of blocks(shifts, 0.5)) { const d = b.start.slice(0, 10); (days.get(d) || days.set(d, []).get(d)).push(b); }
-  return '<div class="days">' + [...days].sort((x, y) => x[0].localeCompare(y[0])).map(([d, bs]) => {
+  return '<div class="days">' + [...days].sort((x, y) => (newestFirst ? y[0].localeCompare(x[0]) : x[0].localeCompare(y[0]))).map(([d, bs]) => {
     const all = bs.flatMap((b) => b.shifts);
     const h = all.reduce((a, s) => a + s.hours, 0), p = all.reduce((a, s) => a + (s.pay || 0), 0);
     const rows = bs.map((b) => (crossesMidnight(b) ? overnightRow(b) : b.shifts.map((s) => shiftRow(s)).join(''))).join('');
@@ -533,8 +533,7 @@ function viewShifts() {
   app.innerHTML = `<div class="row"><h1>All shifts</h1><button class="btn ghost" id="csv">Export CSV</button></div>
     ${[...months].map(([k, ss]) => {
       const h = ss.reduce((a, s) => a + s.hours, 0), p = ss.reduce((a, s) => a + (s.pay || 0), 0);
-      const newestFirst = [...ss].reverse(); // within a month show in date order, months newest first
-      return `<div class="mon row"><span>${esc(dt(k + '-01', { month: 'long', year: 'numeric' }))}</span><span class="mute sm num">${hrs(h)} · ${$$(p)}</span></div>${dayCards(newestFirst)}`;
+      return `<div class="mon row"><span>${esc(dt(k + '-01', { month: 'long', year: 'numeric' }))}</span><span class="mute sm num">${hrs(h)} · ${$$(p)}</span></div>${dayCards(ss, true, true)}`;
     }).join('')}`;
   $('#csv').onclick = async () => {
     const rows = [['Date', 'Start', 'End', 'Hours', 'Pay type', 'Rate', 'Multiplier', 'Est pay', 'Project', 'Role']];
