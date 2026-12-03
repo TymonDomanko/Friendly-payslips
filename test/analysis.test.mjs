@@ -50,7 +50,7 @@ b.earnings[0].shifts.push({ start: '2026-11-24T06:00', end: '2026-11-24T10:00', 
 assert.ok(titles(analyse(b, [b])).some((t) => /after overtime/.test(t)));
 
 // Base rate below the Level 5 minimum after 1 Jul 2026.
-const low = clone(ps); low.baseRate = 36; low.loading = 7.2;
+const low = clone(ps); low.baseRate = 36; low.loading = 7.2; low.earnings[0].rate = 36; // ordinary hours really were paid at the low rate
 assert.ok(titles(analyse(low, [low])).some((t) => t === 'Base rate below award'));
 
 // The level comes from the payslip: Level 3 minimum is $28.89, so 36 - 7.20 loading = $28.80 is below it, but Level 2 ($27.55) is fine.
@@ -63,7 +63,12 @@ assert.ok(!titles(analyse(ps, [ps])).includes('Base rate below award'));
 const lv8 = setLevel(ps, 8), lv7 = setLevel(ps, 7);
 assert.ok(titles(analyse(lv8, [lv8])).includes('Base rate below award'));
 assert.ok(titles(analyse(lv7, [lv7])).includes('Base rate below award'));
-const ok8 = setLevel(ps, 8); ok8.baseRate = 43.1; ok8.loading = 8.62;
+// Carriageworks Level 8 base rate is $43.08 (= $34.46 x 1.25 casual loading), which must not be flagged, with or without the loading line.
+const ok8 = setLevel(ps, 8); ok8.baseRate = 43.08; ok8.loading = 8.62; ok8.earnings[0].rate = 43.08;
+const ok8b = clone(ok8); ok8b.loading = null;
+assert.ok(!titles(analyse(ok8b, [ok8b])).includes('Base rate below award'));
+const low8 = clone(ok8); low8.baseRate = 43.0; low8.loading = 8.6; low8.earnings[0].rate = 43.0;
+assert.ok(titles(analyse(low8, [low8])).includes('Base rate below award'));
 assert.ok(!titles(analyse(ok8, [ok8])).includes('Base rate below award'));
 
 // Overtime paid below the award minimum.
@@ -135,3 +140,28 @@ assert.ok(rh3.flags.some((f) => /26\/11 16:00: below expected rate/.test(f.title
 const far = clone(ps); far.periodStart = '2028-01-03'; far.periodEnd = '2028-01-09';
 assert.ok(analyse(far, [far]).flags.some((f) => f.title === 'Public holidays not checked' && THROUGH === '2027-12-31'));
 console.log('holidays ok');
+
+// A real Level 8 payslip: the header still shows the usual $37.96 base rate, but ordinary hours were paid $43.08 (= $34.46 x 1.25).
+// Nothing is wrong, so there must be no warnings, and the notes must explain the rate difference.
+const l8 = parsePayslipText(readFileSync(new URL('./level8.txt', import.meta.url), 'utf8'));
+assert.equal(l8.baseRate, 37.96); assert.equal(l8.earnings[0].rate, 43.08);
+const r8 = analyse(l8, [l8]);
+assert.deepEqual(r8.flags.filter((f) => f.level === 'warn').map((f) => f.title), [], 'no false warnings on a correct Level 8 payslip');
+assert.ok(r8.flags.some((f) => f.title === 'Rate taken from your shift notes'));
+assert.ok(Math.abs(r8.rules.minRate - 34.46) < 0.01);
+// The same payslip with the Saturday overtime paid at the usual-rate multiple is underpaid against the $43.08 base and must be flagged.
+const l8bad = clone(l8); l8bad.earnings.find((e) => /Overtime x 2/.test(e.label)).rate = 75.92;
+assert.ok(analyse(l8bad, [l8bad]).flags.some((f) => f.level === 'warn' && /rate looks off|below expected/.test(f.title)));
+// Ordinary hours paid below the level named in the notes are flagged, and the level's rate (not the low paid rate) is used for the checks.
+const under = clone(l8); under.earnings[0].rate = 37.96;
+const ur = analyse(under, [under]);
+assert.ok(ur.flags.some((f) => f.level === 'warn' && f.title === 'Base rate below award' && /Level 8/.test(f.detail) && /\$43\.08/.test(f.detail)));
+assert.ok(Math.abs(ur.rules.minRate - 34.46) < 0.011);
+// With no level in the notes, ordinary hours paid below the header keep the header, and paid above it raise the base.
+const nolevel = (p) => { const c = clone(p); for (const e of c.earnings) for (const sh of e.shifts || []) sh.role = String(sh.role).replace(/ - LPA Level \d/, ''); return c; };
+const nl = nolevel(l8); assert.ok(Math.abs(analyse(nl, [nl]).rules.minRate - 34.464) < 0.01);
+const nlLow = nolevel(l8); nlLow.earnings[0].rate = 30; assert.ok(Math.abs(analyse(nlLow, [nlLow]).rules.minRate - (37.96 - 7.59)) < 0.01);
+// Mixed levels in one payslip: the level rule is skipped rather than guessing.
+const mixed = clone(l8); mixed.earnings[1].shifts[0].role = mixed.earnings[1].shifts[0].role.replace('Level 8', 'Level 5');
+assert.ok(!analyse(mixed, [mixed]).flags.some((f) => f.title === 'Base rate below award'));
+console.log('level 8 ok');
