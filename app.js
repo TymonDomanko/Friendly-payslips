@@ -237,11 +237,12 @@ function viewList() {
     ${items ? `<div class="plist">${items}</div>` : '<div class="empty">No payslips yet.</div>'}
     <div class="card"><div class="row backup"><div><b>Backup</b><div class="mute sm">Save all payslips to a file, or restore them on another device.</div></div>
       <span style="display:flex;gap:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore</button></span></div></div>
-    <p class="privacy">Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
+    <p class="privacy"><a href="#" id="howto">How it works</a> · Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
   $('#pick').onclick = () => $('#file').click();
   const inst = $('#install');
   if (inst) inst.onclick = async () => { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); };
   $('#pastego').onclick = () => { try { const p = importText($('#paste').value); toast('Added payslip'); location.hash = '#/p/' + encodeURIComponent(p.id); } catch (e) { toast(e.message); } };
+  $('#howto').onclick = (e) => { e.preventDefault(); tour(); };
   $('#bk').onclick = backup;
   $('#rs').onclick = () => $('#restore').click();
   const drop = $('#drop');
@@ -382,6 +383,53 @@ function importFromHash(h) {
   } catch (e) { toast(e.message || 'Could not read that payslip'); location.hash = '#/'; }
 }
 
+// ---------- first-time walkthrough ----------
+const TOUR_KEY = 'friendly-payslips.tour.v1';
+function tourSteps() {
+  const android = /Android/.test(navigator.userAgent);
+  const how = isIOS
+    ? '<ol><li>In Employment Hero open the payslip and save the PDF to <b>Files</b>.</li><li>Open this app, tap <b>Choose payslip PDF</b> and pick it.</li></ol><p class="mute sm">iPhone and iPad can\'t Share straight into web apps, so this takes one extra tap.</p>'
+    : android
+      ? '<ol><li>Install the app: Chrome menu, then <b>Install app</b>.</li><li>In Employment Hero open the payslip, tap <b>Share</b> and choose <b>Friendly Payslips</b>.</li></ol><p class="mute sm">If it isn\'t in the Share list, save the PDF and use <b>Choose payslip PDF</b>.</p>'
+      : '<ol><li>Download the payslip PDF from Employment Hero.</li><li>Drag it onto this window, press <b>Ctrl/Cmd+V</b>, or use <b>Choose payslip PDF</b>.</li></ol>';
+  return [
+    { icon: '👋', title: 'Welcome', html: '<p>Friendly Payslips turns an Employment Hero payslip into a clear day-by-day view: what you worked, the rate for each shift, and why.</p><p><b>Private by design.</b> Payslips are read in your browser and stay on this device. Nothing is uploaded.</p>' },
+    { icon: '📥', title: 'Add a payslip', html: how },
+    { icon: '📅', title: 'Read it by day', html: '<p>Each day shows its shifts with start and end times, hours, rate and pay. Overnight shifts show once, under the day they started.</p><p>Overtime and penalty rates have a short label such as <b>Worked over 8 hrs</b>. <b>Tap it</b> for the full explanation.</p>' },
+    { icon: '✅', title: 'Pay checks', html: '<p>Each payslip is checked against the Live Performance Award and Carriageworks\' casual guidelines: overtime, Sunday and midnight rates, public holidays, meal breaks and minimum hours.</p><p>A flag means <b>worth a look</b>, not definitely wrong. Anything you are unsure of, ask payroll.</p>' },
+    { icon: '💾', title: 'Keep and back up', html: '<p>Past payslips stay here, and <b>All shifts</b> lists every shift with a CSV export.</p><p>Use <b>Back up</b> on the Payslips page now and then, so you can restore on a new phone. The <b>Holidays</b> tab holds the NSW public holiday list, which you can edit.</p>' },
+  ];
+}
+function tour(start = 0) {
+  if ($('#tour')) return;
+  const steps = tourSteps();
+  let i = start;
+  const opener = document.activeElement;
+  const el = document.createElement('div');
+  el.id = 'tour';
+  el.innerHTML = '<div class="tourbox" role="dialog" aria-modal="true" aria-labelledby="tourh"></div>';
+  document.body.append(el);
+  const box = el.firstChild;
+  const close = () => { localStorage.setItem(TOUR_KEY, '1'); el.remove(); document.removeEventListener('keydown', key, true); opener?.focus?.(); };
+  function draw() {
+    const st = steps[i], last = i === steps.length - 1;
+    box.innerHTML = `<div class="tourico" aria-hidden="true">${st.icon}</div><h2 id="tourh">${esc(st.title)}</h2><div class="tourbody">${st.html}</div>
+      <div class="dots" aria-label="Step ${i + 1} of ${steps.length}">${steps.map((_, n) => `<span class="${n === i ? 'on' : ''}"></span>`).join('')}</div>
+      <div class="tourbtns"><button class="btn ghost" id="tskip">${last ? 'Close' : 'Skip'}</button><span>${i ? '<button class="btn ghost" id="tback">Back</button> ' : ''}<button class="btn" id="tnext">${last ? 'Get started' : 'Next'}</button></span></div>`;
+    $('#tskip').onclick = close;
+    $('#tnext').onclick = () => (last ? close() : (i++, draw()));
+    if (i) $('#tback').onclick = () => { i--; draw(); };
+    $('#tnext').focus();
+  }
+  function key(e) {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'ArrowRight' && i < steps.length - 1) { e.preventDefault(); e.stopPropagation(); i++; draw(); }
+    else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); e.stopPropagation(); i--; draw(); }
+  }
+  document.addEventListener('keydown', key, true);
+  draw();
+}
+
 function render() {
   if ((location.hash || '').startsWith('#/import')) return importFromHash(location.hash);
   const h = location.hash || '#/';
@@ -390,7 +438,10 @@ function render() {
   if (h.startsWith('#/p/')) viewDetail(decodeURIComponent(h.slice(4)));
   else if (h.startsWith('#/shifts')) viewShifts();
   else if (h.startsWith('#/holidays')) viewHolidays();
-  else viewList();
+  else {
+    viewList();
+    if (!localStorage.getItem(TOUR_KEY) && !load().length && !new URLSearchParams(location.search).has('shared')) tour();
+  }
 }
 
 $('#file').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };

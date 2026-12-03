@@ -35,3 +35,6 @@ Static files, no build. `python3 -m http.server` for local use. Sharing from oth
 - On a payslip, swipe left or right for the older or newer payslip (a hardware keyboard's arrow keys work too).
 - On touch screens buttons and tabs are at least 44px tall, hover highlights are skipped, and content stays clear of rounded corners in landscape.
 - iPad: Safari has no share target, so use Save to Files then Choose payslip PDF (see iPhone above). Android tablets can Share straight in once installed.
+
+## First-time walkthrough
+New users (no payslips yet) see a five-step walkthrough on first open: what the app does, how to add a payslip on their device, reading the day view, the pay checks, and backing up. It is shown once; reopen it any time from **How it works** at the bottom of the Payslips page.
