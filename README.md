@@ -24,3 +24,8 @@ Static files, no build. `python3 -m http.server` for local use. Sharing from oth
 - Installing from Chrome (menu, Install app, or the Install button in the app) lets you Share a payslip straight into it. The share target accepts PDFs (including ones sent as a generic file type, verified by the `%PDF-` header), and shared text: payslip text is read, a link is explained rather than ignored.
 - Long-press the app icon for shortcuts to All shifts and Holidays.
 - When a new version is deployed the app shows a "Reload" banner instead of needing a manual close and reopen.
+
+## Desktop
+- Drop a payslip PDF anywhere on the window, or paste it (Ctrl/Cmd+V) from the clipboard; pasted payslip text is also read.
+- Wide screens show payslips and days in two columns.
+- On a payslip: ← / → move to the older or newer payslip, Esc goes back to the list, and Print gives a clean page with every explanation expanded.

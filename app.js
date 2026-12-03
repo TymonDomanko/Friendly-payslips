@@ -193,13 +193,13 @@ function dayCards(shifts, showWeekday = true) {
   // Join pieces that run back-to-back (e.g. Sat 21:30-00:00 + Sun 00:00-02:00) so overnight work shows once, under the day it started.
   const days = new Map();
   for (const b of blocks(shifts, 0.5)) { const d = b.start.slice(0, 10); (days.get(d) || days.set(d, []).get(d)).push(b); }
-  return [...days].sort((x, y) => x[0].localeCompare(y[0])).map(([d, bs]) => {
+  return '<div class="days">' + [...days].sort((x, y) => x[0].localeCompare(y[0])).map(([d, bs]) => {
     const all = bs.flatMap((b) => b.shifts);
     const h = all.reduce((a, s) => a + s.hours, 0), p = all.reduce((a, s) => a + (s.pay || 0), 0);
     const rows = bs.map((b) => (crossesMidnight(b) ? overnightRow(b) : b.shifts.map((s) => shiftRow(s)).join(''))).join('');
     const ov = bs.some(crossesMidnight);
     return `<div class="card day"><div class="dayhead"><span>${esc(showWeekday ? dDay(d) : dShort(d))}${ov ? ' <small>· into ' + esc(wd(nextDay(d))) + '</small>' : ''}</span><span class="num"><small>${hrs(h)} · </small>${$$(p)}</span></div>${rows}</div>`;
-  }).join('');
+  }).join('') + '</div>';
 }
 
 // ---------- views ----------
@@ -234,7 +234,7 @@ function viewList() {
         <textarea id="paste" placeholder="Select all on the payslip preview, copy and paste here"></textarea>
         <button class="btn ghost" id="pastego">Read pasted text</button></details></div>
     ${setupCard(stored.length > 0)}
-    ${items || '<div class="empty">No payslips yet.</div>'}
+    ${items ? `<div class="plist">${items}</div>` : '<div class="empty">No payslips yet.</div>'}
     <div class="card"><div class="row backup"><div><b>Backup</b><div class="mute sm">Save all payslips to a file, or restore them on another device.</div></div>
       <span style="display:flex;gap:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore</button></span></div></div>
     <p class="privacy">Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
@@ -329,7 +329,9 @@ function viewDetail(id) {
     : `<div class="card"><table><tr><th>Pay type</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Pay</th></tr>
       ${p.earnings.map((e) => `<tr><td>${esc(friendlyType(e.label))}${p.baseRate && e.rate ? ` <span class="mute sm">×${Math.round(e.rate / p.baseRate * 100) / 100}</span>` : ''}</td><td class="r num">${e.hours ?? ''}</td><td class="r num">${e.rate ? $$(e.rate) : ''}</td><td class="r num">${$$(e.amount)}</td></tr>`).join('')}
       <tr class="tot"><td>Gross</td><td class="r num">${p.hoursPaid ?? ''}</td><td></td><td class="r num">${$$(p.gross)}</td></tr></table></div>`;
-  app.innerHTML = `<a class="back" href="#/">‹ All payslips</a>
+  const order = sorted(load()), at = order.findIndex((x) => x.id === id);
+  const nav = `<span class="pn"><a ${order[at + 1] ? `href="#/p/${encodeURIComponent(order[at + 1].id)}"` : 'class="off"'} title="Older payslip (←)">‹ Older</a><a ${order[at - 1] ? `href="#/p/${encodeURIComponent(order[at - 1].id)}"` : 'class="off"'} title="Newer payslip (→)">Newer ›</a><button class="btn ghost" id="prt">Print</button></span>`;
+  app.innerHTML = `<div class="row"><a class="back" href="#/">‹ All payslips</a>${nav}</div>
     <h1>${esc(dShort(p.periodStart))} – ${esc(dShort(p.periodEnd))}</h1>
     <div class="mute sm">${esc(p.employer)}${p.jobTitle ? ' · ' + esc(p.jobTitle) : ''} · paid ${p.datePaid ? esc(dShort(p.datePaid)) : '–'}</div>
     <div class="stats">
@@ -347,6 +349,7 @@ function viewDetail(id) {
     <p class="mute sm">Per-shift pay is hours × rate, so it may differ from the payslip by a few cents.</p>
     <button class="btn ghost danger" id="del">Remove this payslip</button>`;
   document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { mode = b.dataset.m; viewDetail(id); }));
+  $('#prt').onclick = () => window.print();
   $('#del').onclick = () => { if (confirm('Remove this payslip from this device?')) { save(load().filter((x) => x.id !== id)); location.hash = '#/'; } };
 }
 
@@ -393,6 +396,38 @@ function render() {
 $('#file').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };
 $('#restore').onchange = (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; };
 window.addEventListener('hashchange', render);
+
+// Desktop: drop a PDF anywhere on the window, paste with Ctrl/Cmd+V, arrow keys between payslips.
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+window.addEventListener('dragenter', (e) => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dragging'); } });
+window.addEventListener('dragleave', (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener('drop', (e) => {
+  dragDepth = 0; document.body.classList.remove('dragging');
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  importFiles([...e.dataTransfer.files].filter((f) => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)));
+});
+window.addEventListener('paste', (e) => {
+  if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const files = [...(e.clipboardData?.files || [])];
+  if (files.length) { e.preventDefault(); importFiles(files); return; }
+  const text = e.clipboardData?.getData('text/plain');
+  if (text && /Period Starting/i.test(text)) { e.preventDefault(); importSharedText(text); }
+});
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  const h = location.hash;
+  if (e.key === 'Escape' && h.startsWith('#/p/')) location.hash = '#/';
+  else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && h.startsWith('#/p/')) {
+    const order = sorted(load()), at = order.findIndex((x) => x.id === decodeURIComponent(h.slice(4)));
+    const to = order[at + (e.key === 'ArrowLeft' ? 1 : -1)];
+    if (to) location.hash = '#/p/' + encodeURIComponent(to.id);
+  }
+});
+window.addEventListener('beforeprint', () => document.querySelectorAll('details').forEach((d) => { d.dataset.wasOpen = d.open ? '1' : ''; d.open = true; }));
+window.addEventListener('afterprint', () => document.querySelectorAll('details').forEach((d) => { d.open = d.dataset.wasOpen === '1'; }));
 window.__app = { importText, render, pdfToText };
 
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (!location.hash || location.hash === '#/') render(); });
