@@ -44,3 +44,6 @@ New users (no payslips yet) see a five-step walkthrough on first open: what the 
 
 ## Award level
 The base-rate check reads the level from the shift notes on each payslip ("LPA Level 5") and compares it with the Production and Support minimum for that level (Levels 1 to 6, from 1 July 2026). If no level is shown, or it is above 6, that one check is skipped.
+
+## Deputy roster check
+Import your Deputy calendar (an `.ics` file) from the Payslips page and each payslip gets a **Roster check**: every rostered shift is matched with the paid shifts, and it flags a rostered shift that isn't on the payslip, pay that is less than the roster (after the unpaid meal break), an unpaid break that wasn't taken off, and paid time that isn't in the roster. The calendar is read in your browser and kept on the device; it is included in backups and removed by **Delete all data**. Re-importing a newer file adds new shifts and updates changed ones. The roster is the plan, so a timesheet that differs (you finished late) shows as a note, not an error.

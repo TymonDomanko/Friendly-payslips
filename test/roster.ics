@@ -1,0 +1,45 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:1@x
+DTSTART;TZID=Australia/Sydney:20261123T080000
+DTEND;TZID=Australia/Sydney:20261123T160000
+SUMMARY:[X] Technician
+DESCRIPTION:Show ABreaks: \nMeal Break (Unpaid): 30 mins\nOpen in Deputy: https://x/record/1
+END:VEVENT
+BEGIN:VEVENT
+UID:2@x
+DTSTART;TZID=Australia/Sydney:20261123T190000
+DTEND;TZID=Australia/Sydney:20261123T230000
+SUMMARY:[X] Technician
+DESCRIPTION:Show BBreaks: \nMeal Break (Unpaid): 0 mins\nOpen in Deputy: https://x/record/2
+END:VEVENT
+BEGIN:VEVENT
+UID:3@x
+DTSTART;TZID=Australia/Sydney:20261126T073000
+DTEND;TZID=Australia/Sydney:20261126T173000
+SUMMARY:[X] Technician
+DESCRIPTION:Show CBreaks: \nMeal Break (Unpaid): 30 mins\nOpen in Deputy: https://x/record/3
+END:VEVENT
+BEGIN:VEVENT
+UID:4@x
+DTSTART;TZID=Australia/Sydney:20261127T090000
+DTEND;TZID=Australia/Sydney:20261127T130000
+SUMMARY:[X] Technician
+DESCRIPTION:Show DBreaks: \nMeal Break (Unpaid): 0 mins\nOpen in Deputy: https://x/record/4
+END:VEVENT
+BEGIN:VEVENT
+UID:5@x
+DTSTART;TZID=Australia/Sydney:20261128T213000
+DTEND;TZID=Australia/Sydney:20261129T020000
+SUMMARY:[X] Technician
+DESCRIPTION:Show EBreaks: \nMeal Break (Unpaid): 30 mins\nOpen in Deputy: https://x/record/5
+END:VEVENT
+BEGIN:VEVENT
+UID:6@x
+DTSTART;TZID=Australia/Sydney:20261129T150000
+DTEND;TZID=Australia/Sydney:20261129T190000
+SUMMARY:[X] Technician
+DESCRIPTION:Show FBreaks: \nMeal Break (Unpaid): 0 mins\nOpen in Deputy: https://x/record/6
+END:VEVENT
+END:VCALENDAR
