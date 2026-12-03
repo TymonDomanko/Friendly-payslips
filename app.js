@@ -20,6 +20,7 @@ const save = (list) => localStorage.setItem(KEY, JSON.stringify(list));
 const HKEY = 'friendly-payslips.holidays.v1';
 const loadHol = () => { try { return JSON.parse(localStorage.getItem(HKEY)) || { added: [], removed: [] }; } catch { return { added: [], removed: [] }; } };
 const saveHol = (h) => localStorage.setItem(HKEY, JSON.stringify(h));
+try { localStorage.removeItem('friendly-payslips.roster.v1'); } catch {} // clear any roster saved by an earlier version
 const hols = () => holidayMap(loadHol());
 const sorted = (list) => [...list].sort((a, b) => (b.periodEnd || '').localeCompare(a.periodEnd || ''));
 
@@ -303,7 +304,7 @@ function viewPrivacy() {
     <div class="card priv"><h3>What the site host can see</h3>
       <p>The app is a set of static files on GitHub Pages. Like any website, GitHub can see ordinary visit information such as your IP address and which files were loaded. It cannot see your payslips because they never leave this device.</p></div>
     <div class="card priv"><h3>What is stored on this device</h3><ul>
-      <li>Your payslips (${n} now), plus any edits to the holiday list.</li>
+      <li>Your payslips (${n} now), and any edits to the holiday list.</li>
       <li>A shared PDF waits briefly in a temporary cache after you use Share on Android, and is deleted as soon as it is read.</li>
       <li>The app asks the browser to keep this data so it isn't cleared when storage runs low. Browsers may decline.</li>
       <li>Anyone who can unlock this device and open the app can read your payslips.</li></ul></div>
