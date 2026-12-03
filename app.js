@@ -33,12 +33,27 @@ function addPayslip(ps) {
 let tt;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 3500); }
 
+// Save a file: on phones use the share sheet ("Save to Files"), elsewhere a normal download.
+async function saveBlob(blob, name) {
+  const file = new File([blob], name, { type: blob.type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return true; }
+    catch (e) { if (e && e.name === 'AbortError') return false; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  return true;
+}
+
 // ---------- PDF reading ----------
 let pdfjs;
 async function getPdfjs() {
   if (!pdfjs) {
+    await import('./vendor/polyfills.mjs');
     pdfjs = await import('./vendor/pdf.min.mjs');
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/worker.mjs', import.meta.url).href;
   }
   return pdfjs;
 }
@@ -158,6 +173,15 @@ function dayCards(shifts, showWeekday = true) {
 }
 
 // ---------- views ----------
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function setupCard(hasPayslips) {
+  const ios = `<ol class="sm steps"><li><b>Add to Home Screen first:</b> in Safari tap Share, then Add to Home Screen, and open it from there. Your payslips are stored in that app, and Safari and the home screen app don't share data.</li>
+    <li><b>Each payslip:</b> in Employment Hero tap Share, choose <b>Save to Files</b>, then open this app and tap <b>Choose payslip PDF</b>.</li>
+    <li><b>Optional one-tap Shortcut (untested):</b> in the Shortcuts app make a shortcut that accepts PDFs from the Share Sheet, runs <i>Get Text from Input</i>, URL-encodes the text, and opens <code>${esc(location.origin + location.pathname)}#/import?text=</code> followed by the encoded text. The text goes in the part of the address after # and is never sent to a server.</li></ol>`;
+  const android = `<ol class="sm steps"><li>In Chrome open the menu and choose <b>Install app</b>.</li><li>In Employment Hero tap <b>Share</b> and pick Friendly Payslips.</li></ol>`;
+  return `<details class="card"${isIOS && !hasPayslips ? ' open' : ''}><summary>${isIOS ? 'Using an iPhone' : 'Share straight from Employment Hero'}</summary>${isIOS ? ios : android}${isIOS ? '' : '<p class="sm mute">On iPhone: save the PDF to Files and choose it here.</p>'}</details>`;
+}
+
 function viewList() {
   const stored = load();
   const list = sorted(stored);
@@ -172,8 +196,9 @@ function viewList() {
       <details><summary>PDF not working? Paste the text instead</summary>
         <textarea id="paste" placeholder="Select all on the payslip preview, copy and paste here"></textarea>
         <button class="btn ghost" id="pastego">Read pasted text</button></details></div>
+    ${setupCard(stored.length > 0)}
     ${items || '<div class="empty">No payslips yet.</div>'}
-    <div class="card"><div class="row"><div><b>Backup</b><div class="mute sm">Save all payslips to a file, or restore them on another device.</div></div>
+    <div class="card"><div class="row backup"><div><b>Backup</b><div class="mute sm">Save all payslips to a file, or restore them on another device.</div></div>
       <span style="display:flex;gap:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore</button></span></div></div>
     <p class="privacy">Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
   $('#pick').onclick = () => $('#file').click();
@@ -186,15 +211,11 @@ function viewList() {
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); importFiles([...e.dataTransfer.files]); };
 }
 
-function backup() {
+async function backup() {
   const list = load();
   if (!list.length) return toast('Nothing to back up yet');
   const blob = new Blob([JSON.stringify({ app: 'friendly-payslips', version: 1, payslips: list, holidays: loadHol() }, null, 1)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `payslips-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  toast(`Backed up ${list.length} payslip${list.length > 1 ? 's' : ''}`);
+  if (await saveBlob(blob, `payslips-backup-${new Date().toISOString().slice(0, 10)}.json`)) toast(`Backed up ${list.length} payslip${list.length > 1 ? 's' : ''}`);
 }
 
 async function restore(file) {
@@ -301,15 +322,26 @@ function viewShifts() {
       const newestFirst = [...ss].reverse(); // within a month show in date order, months newest first
       return `<div class="mon row"><span>${esc(dt(k + '-01', { month: 'long', year: 'numeric' }))}</span><span class="mute sm num">${hrs(h)} · ${$$(p)}</span></div>${dayCards(newestFirst)}`;
     }).join('')}`;
-  $('#csv').onclick = () => {
+  $('#csv').onclick = async () => {
     const rows = [['Date', 'Start', 'End', 'Hours', 'Pay type', 'Rate', 'Multiplier', 'Est pay', 'Project', 'Role']];
     for (const s of [...all].reverse()) rows.push([s.start.slice(0, 10), hm(s.start), hm(s.end), s.hours, s.type, s.rate, s.mult?.toFixed(2) ?? '', s.pay?.toFixed(2) ?? '', s.code, s.role]);
     const csv = rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'shifts.csv'; a.click();
+    await saveBlob(new Blob([csv], { type: 'text/csv' }), 'shifts.csv');
   };
 }
 
+function importFromHash(h) {
+  const text = new URLSearchParams(h.slice(h.indexOf('?') + 1)).get('text');
+  history.replaceState(null, '', location.pathname); // drop the payslip text from the address bar and history
+  try {
+    const p = importText(text || '');
+    toast('Added payslip');
+    location.hash = '#/p/' + encodeURIComponent(p.id);
+  } catch (e) { toast(e.message || 'Could not read that payslip'); location.hash = '#/'; }
+}
+
 function render() {
+  if ((location.hash || '').startsWith('#/import')) return importFromHash(location.hash);
   const h = location.hash || '#/';
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (h.startsWith('#/shifts') ? 'shifts' : h.startsWith('#/holidays') ? 'holidays' : 'payslips')));
   window.scrollTo(0, 0);
@@ -325,6 +357,7 @@ window.addEventListener('hashchange', render);
 window.__app = { importText, render, pdfToText };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // ask the browser not to evict saved payslips
 render();
 if (new URLSearchParams(location.search).has('shared')) {
   history.replaceState(null, '', location.pathname + location.hash);
