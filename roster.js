@@ -89,7 +89,7 @@ export function compareRoster(ps, roster) {
     }
     matched++;
     const diff = got - expected;
-    if (diff < -tol) flags.push({ level: 'warn', title: `${when}: paid ${fmtH(got)}, rostered ${fmtH(expected)}`, detail: `The roster is ${fmtH((e1 - e0) / H)}${e.meal ? ` with a ${e.meal} minute unpaid break` : ''}, so about ${fmtH(expected)} should be paid, but ${fmtH(got)} was.` });
+    if (diff < -tol) flags.push({ level: 'warn', title: `${when}: paid ${fmtH(got)}, rostered ${fmtH(expected)}`, detail: `The roster is ${fmtH((e1 - e0) / H)}${e.meal ? ` with a ${e.meal} minute unpaid break` : ''}, so about ${fmtH(expected)} should be paid, but ${fmtH(got)} was. A shift that finishes early is still paid as rostered, so ask payroll about the difference.` });
     else if (diff > tol) {
       if (e.meal && Math.abs(diff - e.meal / 60) < tol) flags.push({ level: 'info', title: `${when}: unpaid break not taken off`, detail: `The roster has a ${e.meal} minute unpaid meal break, but you were paid for the whole ${fmtH(got)}. That is in your favour. It is expected if you worked through the break.` });
       else flags.push({ level: 'info', title: `${when}: paid ${fmtH(got)}, rostered ${fmtH(expected)}`, detail: `More was paid than the roster expects. That is normal if you worked past the rostered finish or started early.` });

@@ -1,5 +1,5 @@
 // Service worker: offline app shell + receives payslips shared from other apps (Web Share Target).
-const VERSION = 'v13';
+const VERSION = 'v14';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'parser.js', 'analysis.js', 'holidays.js', 'roster.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/polyfills.mjs', 'vendor/worker.mjs', 'icons/icon-180.png'];

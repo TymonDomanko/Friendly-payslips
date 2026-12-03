@@ -236,7 +236,7 @@ function rosterCard(p) {
   if (c.state === 'outside') return `<h2>Roster check</h2><div class="card sm"><div>Your imported roster has no shifts in this pay period (it covers ${esc(dShort(c.from))} to ${esc(dShort(c.to))}). Import a newer calendar file.</div><p>${imp}</p></div>`;
   const ok = c.flags.length ? '' : `<div class="card sm"><b>✓ Matches your roster.</b> All ${c.total} rostered shift${c.total > 1 ? 's' : ''} on this payslip were paid as rostered.</div>`;
   const card = (f) => `<div class="card flag ${f.level}"><b>${f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div></div>`;
-  return `<h2>Roster check</h2>${ok}${c.flags.map(card).join('')}<p class="mute sm">Compared with the shifts in your Deputy roster for ${esc(dShort(p.periodStart))} to ${esc(dShort(p.periodEnd))}. The roster is what was planned; timesheets can differ if you started or finished at a different time.</p>`;
+  return `<h2>Roster check</h2>${ok}${c.flags.map(card).join('')}<p class="mute sm">Compared with the shifts in your Deputy roster for ${esc(dShort(p.periodStart))} to ${esc(dShort(p.periodEnd))}. The full rostered shift is paid even if you finish early, so paying less than the roster is flagged. Paying more is fine, for example if you worked past the finish.</p>`;
 }
 
 function setupCard(hasPayslips) {
