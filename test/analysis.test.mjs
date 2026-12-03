@@ -1,48 +1,71 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parsePayslipText } from '../parser.js';
-import { analyse, learnRules } from '../analysis.js';
+import { analyse } from '../analysis.js';
 
 const sample = () => parsePayslipText(readFileSync(new URL('./sample.txt', import.meta.url), 'utf8'));
 const clone = (o) => JSON.parse(JSON.stringify(o));
+const titles = (r) => r.flags.map((f) => f.title);
 
-// Real payslip: no flags, rules learned, overtime explained.
-let ps = sample();
-let r = analyse(ps, [ps]);
-assert.deepEqual(r.flags, []);
-assert.equal(r.rules.dailyHours, 8); assert.ok(r.rules.dailyLearned);
-assert.equal(r.rules.tier1Hours, 2); assert.ok(r.rules.tierLearned);
-const ot = r.shifts.find((s) => s.start === '2026-11-23T19:30');
-assert.match(ot.why, /already worked 8h/);
-assert.match(r.shifts.find((s) => s.start === '2026-11-23T21:30').why, /beyond the first 2h/);
-assert.match(r.shifts.find((s) => s.type === 'Sunday').why, /Sunday rate/);
+// Your real payslip: matches the award, no flags; overtime explained with award clauses.
+const ps = sample();
+const r = analyse(ps, [ps]);
+assert.deepEqual(r.flags, [], JSON.stringify(r.flags));
+assert.equal(r.rules.minRate.toFixed(2), '30.37');
+assert.match(r.shifts.find((s) => s.start === '2026-11-23T19:30').why, /cl 63\.2\(b\).*worked 8h.*\$56\.94.*\$53\.15/);
+assert.match(r.shifts.find((s) => s.start === '2026-11-23T21:30').why, /225%.*\$75\.92.*\$68\.33/);
+assert.match(r.shifts.find((s) => s.type === 'Sunday').why, /cl 63\.4\(b\)/);
+assert.match(r.shifts.find((s) => s.type.startsWith('00:00')).why, /cl 63\.3\(c\)/);
 
-// Missed overtime: 27 Nov worked 10h all at ordinary.
-const bad = clone(ps);
-bad.earnings[0].shifts.find((s) => s.start === '2026-11-27T09:00').end = '2026-11-27T19:00';
-bad.earnings[0].shifts.find((s) => s.start === '2026-11-27T09:00').hours = 10;
-let rb = analyse(bad, [ps, bad].map((p, i) => (i ? p : p)).slice(1));
-assert.ok(rb.flags.some((f) => /Friday 27\/11: 10h paid at ordinary/.test(f.title)), JSON.stringify(rb.flags));
-assert.ok(rb.flags.some((f) => /don't add up/.test(f.title)));
+// Missed daily overtime: Friday 10h all ordinary.
+const m = clone(ps);
+const fri = m.earnings[0].shifts.find((s) => s.start === '2026-11-27T09:00');
+fri.end = '2026-11-27T19:00'; fri.hours = 10;
+const rm = analyse(m, [m]);
+assert.ok(titles(rm).some((t) => /Friday 27\/11: 10h paid at ordinary/.test(t)), titles(rm));
+assert.ok(rm.flags.find((f) => /10h paid/.test(f.title)).detail.match(/roughly \$/));
+assert.ok(titles(rm).some((t) => /without a meal break/.test(t)));
+assert.ok(titles(rm).some((t) => /don't add up/.test(t)));
 
-// Tier: 3h at x1.5 flagged.
-const t = clone(ps); t.earnings[2].shifts[0].end = '2026-11-23T22:30'; t.earnings[2].shifts[0].hours = 3;
-assert.ok(analyse(t, [ps]).flags.some((f) => /at ×1.5/.test(f.title)));
+// Sunday paid at ordinary rate -> below award; 3h Sunday shift -> 4h minimum.
+const s = clone(ps);
+s.earnings[1].rate = 37.96;
+const sh = s.earnings[1].shifts[0]; sh.end = '2026-11-29T18:00'; sh.hours = 3;
+const rs = analyse(s, [s]);
+assert.ok(titles(rs).some((t) => /below award rate/.test(t)), titles(rs));
+assert.ok(titles(rs).some((t) => /on a Sunday/.test(t)), titles(rs));
 
-// Wrong rate arithmetic.
-const w = clone(ps); w.earnings[2].rate = 50;
-assert.ok(analyse(w, [w]).flags.some((f) => /rate looks off/.test(f.title)));
+// Midnight-7am work paid at ordinary rate.
+const n = clone(ps);
+n.earnings[0].shifts.push({ start: '2026-11-24T01:00', end: '2026-11-24T05:00', hours: 4, code: 'X', role: 'Casual' });
+assert.ok(titles(analyse(n, [n])).some((t) => /between midnight and 7am/.test(t)));
 
-// Consistency: another payslip pays Sunday at x2, this one at x1.
+// Overtime then starting again within 10 hours at ordinary rate.
+const b = clone(ps);
+b.earnings[0].shifts.push({ start: '2026-11-24T06:00', end: '2026-11-24T10:00', hours: 4, code: 'X', role: 'Casual' });
+assert.ok(titles(analyse(b, [b])).some((t) => /after overtime/.test(t)));
+
+// Base rate below the Level 5 minimum after 1 Jul 2026.
+const low = clone(ps); low.baseRate = 36; low.loading = 7.2;
+assert.ok(titles(analyse(low, [low])).some((t) => t === 'Base rate below award'));
+
+// Overtime paid below the award minimum.
+const lo = clone(ps); lo.earnings[2].rate = 50;
+assert.ok(titles(analyse(lo, [lo])).some((t) => /below award rate/.test(t)));
+
+// Weekly > 38 ordinary hours.
+const w = clone(ps); w.earnings[0].shifts.push({ start: '2026-11-25T09:00', end: '2026-11-25T17:00', hours: 8, code: 'X', role: 'Casual' });
+w.earnings[0].shifts.push({ start: '2026-11-24T09:00', end: '2026-11-24T17:00', hours: 8, code: 'X', role: 'Casual' });
+assert.ok(titles(analyse(w, [w])).some((t) => /before overtime/.test(t)));
+
+// Consistency + rate change on other payslips.
 const other = clone(ps); other.id = 'other'; other.periodStart = '2026-11-16'; other.periodEnd = '2026-11-22';
 const sun = clone(ps); sun.id = 'sun'; sun.earnings[1].label = 'Casual Ordinary Hours'; sun.earnings[1].rate = 37.96;
-const rs = analyse(sun, [sun, other]);
-assert.ok(rs.flags.some((f) => /paid ×1/.test(f.title)), JSON.stringify(rs.flags));
-
-// Rate change info.
-const later = clone(ps); later.id = 'later'; later.periodStart = '2026-12-07'; later.periodEnd = '2026-12-13'; later.baseRate = 39;
+assert.ok(analyse(sun, [sun, other]).flags.some((f) => /paid ×1$/.test(f.title)));
+const later = clone(ps); later.id = 'later'; later.periodStart = '2026-12-07'; later.periodEnd = '2026-12-13'; later.baseRate = 39; later.loading = 7.8;
 assert.ok(analyse(later, [ps, later]).flags.some((f) => f.title === 'Base rate changed'));
 
-// Defaults when nothing to learn.
-assert.equal(learnRules([]).dailyLearned, false);
+// Non-casual payslips are not checked against casual rules.
+const ft = clone(ps); ft.earnings.forEach((e) => { e.label = e.label.replace(/^Casual\s*-?\s*/i, 'Ordinary'); e.shifts.forEach((q) => { q.role = 'Full time'; }); });
+assert.equal(analyse(ft, [ft]).rules.applies, false);
 console.log('analysis ok');

@@ -181,20 +181,22 @@ async function restore(file) {
   } catch { toast("That file isn't a Friendly Payslips backup"); }
 }
 
-function checksCard(flags, n) {
+function checksCard(flags, n, rules) {
   if (!n) return '';
-  if (!flags.length) return `<div class="card sm"><b>✓ Nothing looks off.</b> Overtime and penalty rates match the pattern on your payslips.</div>`;
+  const basis = `<p class="mute sm">Checked against the ${esc(rules.basis)}. Your employer may pay more than the award, which is fine. A flag means worth a look, not definitely wrong. Public holidays aren't checked.</p>`;
+  if (!rules.applies) return `<div class="card sm mute">Overtime checks only cover casual staff under the Live Performance Award, so this payslip wasn't checked.</div>`;
   const warns = flags.filter((f) => f.level === 'warn').length;
+  if (!flags.length) return `<div class="card sm"><b>✓ Nothing looks off.</b> Hours, overtime, Sunday and midnight-7am rates all meet the award.</div>${basis}`;
   const head = warns ? `${warns} thing${warns > 1 ? 's' : ''} to check` : 'Notes';
   const cards = flags.map((f) => `<div class="card flag ${f.level}"><b>${f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div></div>`).join('');
-  return `<h2>${head}</h2>${cards}<p class="mute sm">These checks compare against the pattern on your own payslips, not the award itself. A flag means worth a look, not definitely wrong.</p>`;
+  return `<h2>${head}</h2>${cards}${basis}`;
 }
 
 let mode = 'day';
 function viewDetail(id) {
   const p = load().find((x) => x.id === id);
   if (!p) { app.innerHTML = '<a class="back" href="#/">‹ Back</a><div class="empty">Payslip not found.</div>'; return; }
-  const { shifts, flags } = analyse(p, load());
+  const { shifts, flags, rules } = analyse(p, load());
   const tax = p.taxes.reduce((a, t) => a + t.amount, 0);
   const sup = p.supers.reduce((a, t) => a + t.amount, 0) || p.superPaid;
   const body = mode === 'day'
@@ -214,7 +216,7 @@ function viewDetail(id) {
       <div class="stat"><b>${$$(sup)}</b><span>Super</span></div>
     </div>
     ${p.baseRate ? `<div class="card sm">Base rate <b>${$$(p.baseRate)}/h</b>${p.loading ? ` (incl. ${$$(p.loading)} casual loading)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>` : ''}
-    ${checksCard(flags, shifts.length)}
+    ${checksCard(flags, shifts.length, rules)}
     <div class="seg"><button data-m="day" class="${mode === 'day' ? 'on' : ''}">By day</button><button data-m="type" class="${mode === 'type' ? 'on' : ''}">By pay type</button></div>
     ${body}
     <p class="mute sm">Per-shift pay is hours × rate, so it may differ from the payslip by a few cents.</p>
