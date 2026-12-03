@@ -59,6 +59,12 @@ const lv3 = setLevel(low, 3), lv2 = setLevel(low, 2);
 assert.ok(titles(analyse(lv3, [lv3])).includes('Base rate below award'));
 assert.ok(!titles(analyse(lv2, [lv2])).includes('Base rate below award'));
 assert.ok(!titles(analyse(ps, [ps])).includes('Base rate below award'));
+// Levels 7 and 8: minimum $33.31 and $34.46. A $37.96 base rate (minimum $30.37) is below both.
+const lv8 = setLevel(ps, 8), lv7 = setLevel(ps, 7);
+assert.ok(titles(analyse(lv8, [lv8])).includes('Base rate below award'));
+assert.ok(titles(analyse(lv7, [lv7])).includes('Base rate below award'));
+const ok8 = setLevel(ps, 8); ok8.baseRate = 43.1; ok8.loading = 8.62;
+assert.ok(!titles(analyse(ok8, [ok8])).includes('Base rate below award'));
 
 // Overtime paid below the award minimum.
 const lo = clone(ps); lo.earnings[2].rate = 50;

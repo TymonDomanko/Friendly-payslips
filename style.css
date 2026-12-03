@@ -119,3 +119,7 @@ main,.top{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16p
 @media print{#tour{display:none}}
 
 .priv h3{margin:0 0 8px;font-size:16px}.priv ul,.priv ol{margin:0;padding-left:20px}.priv li{margin-bottom:6px}.priv p{margin:0 0 10px}
+
+.flag .chk{margin-top:8px;padding:6px 12px;font-size:14px}
+.flag.done{opacity:.65}.flag.done b{color:var(--good)}
+.checkedline{color:var(--good);font-weight:600;margin-top:4px}

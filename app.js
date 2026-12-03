@@ -20,6 +20,16 @@ const save = (list) => localStorage.setItem(KEY, JSON.stringify(list));
 const HKEY = 'friendly-payslips.holidays.v1';
 const loadHol = () => { try { return JSON.parse(localStorage.getItem(HKEY)) || { added: [], removed: [] }; } catch { return { added: [], removed: [] }; } };
 const saveHol = (h) => localStorage.setItem(HKEY, JSON.stringify(h));
+const CKEY = 'friendly-payslips.checked.v1'; // { [payslipId]: [flag titles you have marked as checked] }
+const loadChecked = () => { try { const c = JSON.parse(localStorage.getItem(CKEY)); return c && typeof c === 'object' && !Array.isArray(c) ? c : {}; } catch { return {}; } };
+const saveChecked = (c) => localStorage.setItem(CKEY, JSON.stringify(c));
+const isChecked = (id, title) => (loadChecked()[id] || []).includes(title);
+function toggleChecked(id, title) {
+  const c = loadChecked(), cur = new Set(c[id] || []);
+  if (!cur.delete(title)) cur.add(title);
+  if (cur.size) c[id] = [...cur]; else delete c[id];
+  saveChecked(c);
+}
 try { localStorage.removeItem('friendly-payslips.roster.v1'); } catch {} // clear any roster saved by an earlier version
 const hols = () => holidayMap(loadHol());
 const sorted = (list) => [...list].sort((a, b) => (b.periodEnd || '').localeCompare(a.periodEnd || ''));
@@ -222,10 +232,10 @@ function setupCard(hasPayslips) {
 function viewList() {
   const stored = load();
   const list = sorted(stored);
-  const items = list.map((p) => { const w = analyse(p, stored, hols()).flags.filter((f) => f.level === 'warn').length; return `<a class="card" href="#/p/${encodeURIComponent(p.id)}">
+  const items = list.map((p) => { const warnFlags = analyse(p, stored, hols()).flags.filter((f) => f.level === 'warn'); const w = warnFlags.filter((f) => !isChecked(p.id, f.title)).length, done = warnFlags.length - w; return `<a class="card" href="#/p/${encodeURIComponent(p.id)}">
     <div class="row"><b>${esc(dShort(p.periodStart))} – ${esc(dShort(p.periodEnd))}</b><span class="num"><b>${$$(p.net)}</b> <span class="mute sm">net</span></span></div>
     <div class="row mute sm"><span>${esc(p.employer)} · paid ${p.datePaid ? esc(dShort(p.datePaid)) : '–'}</span><span class="num">${hrs(p.hoursPaid)} · ${$$(p.gross)} gross</span></div>
-    ${w ? `<div class="sm warnline">⚠ ${w} thing${w > 1 ? 's' : ''} to check</div>` : ''}
+    ${w ? `<div class="sm warnline">⚠ ${w} thing${w > 1 ? 's' : ''} to check</div>` : done ? '<div class="sm checkedline">✓ Checked</div>' : ''}
   </a>`; }).join('');
   app.innerHTML = `
     ${installCard()}
@@ -255,7 +265,7 @@ function viewList() {
 async function backup() {
   const list = load();
   if (!list.length) return toast('Nothing to back up yet');
-  const blob = new Blob([JSON.stringify({ app: 'friendly-payslips', version: 1, payslips: list, holidays: loadHol() }, null, 1)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'friendly-payslips', version: 1, payslips: list, holidays: loadHol(), checked: loadChecked() }, null, 1)], { type: 'application/json' });
   if (await saveBlob(blob, `payslips-backup-${new Date().toISOString().slice(0, 10)}.json`)) toast(`Backed up ${list.length} payslip${list.length > 1 ? 's' : ''}`);
 }
 
@@ -268,6 +278,11 @@ async function restore(file) {
     if (!good.length) throw new Error('no payslips');
     const ids = new Set(good.map((p) => p.id));
     save([...load().filter((p) => !ids.has(p.id)), ...good]);
+    if (data.checked && typeof data.checked === 'object' && !Array.isArray(data.checked)) {
+      const cur = loadChecked();
+      for (const [id, titles] of Object.entries(data.checked)) if (Array.isArray(titles)) cur[id] = [...new Set([...(cur[id] || []), ...titles.filter((t) => typeof t === 'string')])];
+      saveChecked(cur);
+    }
     if (data.holidays && Array.isArray(data.holidays.added) && Array.isArray(data.holidays.removed)) {
       const cur = loadHol();
       saveHol({ added: [...cur.added.filter((a) => !data.holidays.added.some((b) => b.date === a.date)), ...data.holidays.added.filter((b) => b && b.date)], removed: [...new Set([...cur.removed, ...data.holidays.removed])] });
@@ -277,13 +292,15 @@ async function restore(file) {
   } catch { toast("That file isn't a Friendly Payslips backup"); }
 }
 
-function checksCard(flags, n, rules) {
+function checksCard(flags, n, rules, id) {
   if (!n) return '';
   const basis = `<p class="mute sm">Checked against the ${esc(rules.basis)}. Pay above these is fine. A flag means worth a look, not definitely wrong. Public holidays use the NSW list under Holidays.</p>`;
   if (!rules.applies) return `<div class="card sm mute">Overtime checks only cover casual staff under the Live Performance Award, so this payslip wasn't checked.</div>`;
-  const warns = flags.filter((f) => f.level === 'warn').length;
-  const card = (f) => `<div class="card flag ${f.level}"><b>${f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div></div>`;
-  const ok = warns ? '' : `<div class="card sm"><b>✓ Nothing looks off.</b> Hours, overtime, Sunday and midnight-7am rates all meet the guidelines.</div>`;
+  const checked = new Set(loadChecked()[id] || []);
+  const warnFlags = flags.filter((f) => f.level === 'warn');
+  const warns = warnFlags.filter((f) => !checked.has(f.title)).length;
+  const card = (f) => { const c = checked.has(f.title); return `<div class="card flag ${f.level}${c ? ' done' : ''}"><b>${c ? '✓' : f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div><button class="btn ghost chk" data-t="${esc(f.title)}">${c ? 'Undo checked' : 'Mark as checked'}</button></div>`; };
+  const ok = warns ? '' : warnFlags.length ? `<div class="card sm"><b>✓ Everything flagged is marked as checked.</b></div>` : `<div class="card sm"><b>✓ Nothing looks off.</b> Hours, overtime, Sunday and midnight-7am rates all meet the guidelines.</div>`;
   const head = warns ? `${warns} thing${warns > 1 ? 's' : ''} to check` : flags.length ? 'Notes' : '';
   return `${ok}${head ? `<h2>${head}</h2>` : ''}${flags.map(card).join('')}${basis}`;
 }
@@ -304,7 +321,7 @@ function viewPrivacy() {
     <div class="card priv"><h3>What the site host can see</h3>
       <p>The app is a set of static files on GitHub Pages. Like any website, GitHub can see ordinary visit information such as your IP address and which files were loaded. It cannot see your payslips because they never leave this device.</p></div>
     <div class="card priv"><h3>What is stored on this device</h3><ul>
-      <li>Your payslips (${n} now), and any edits to the holiday list.</li>
+      <li>Your payslips (${n} now), which flagged items you marked as checked, and any edits to the holiday list.</li>
       <li>A shared PDF waits briefly in a temporary cache after you use Share on Android, and is deleted as soon as it is read.</li>
       <li>The app asks the browser to keep this data so it isn't cleared when storage runs low. Browsers may decline.</li>
       <li>Anyone who can unlock this device and open the app can read your payslips.</li></ul></div>
@@ -314,11 +331,11 @@ function viewPrivacy() {
       <li>The optional iPhone Shortcut briefly puts payslip text in the address bar. The app removes it from the address bar and history straight away.</li>
       <li>On a shared computer, clear the data below when you finish.</li></ul></div>
     <div class="card priv"><h3>Delete everything</h3>
-      <p>Removes all payslips, holiday edits and the first-time walkthrough flag from this device. This can't be undone, so back up first if you want a copy.</p>
+      <p>Removes all payslips, checked marks, holiday edits and the first-time walkthrough flag from this device. This can't be undone, so back up first if you want a copy.</p>
       <button class="btn ghost danger" id="wipe">Delete all data from this device</button></div>`;
   $('#wipe').onclick = async () => {
     if (!confirm('Delete all payslips and settings from this device? This cannot be undone.')) return;
-    [KEY, HKEY, TOUR_KEY].forEach((k) => localStorage.removeItem(k));
+    [KEY, HKEY, CKEY, TOUR_KEY].forEach((k) => localStorage.removeItem(k));
     try { await caches.delete('shared-inbox'); } catch {}
     toast('All data deleted');
     location.hash = '#/';
@@ -383,11 +400,12 @@ function viewDetail(id) {
       <div class="stat"><b>${$$(sup)}</b><span>Super</span></div>
     </div>
     ${p.baseRate ? `<div class="card sm">Base rate <b>${$$(p.baseRate)}/h</b>${p.loading ? ` (incl. ${$$(p.loading)} casual loading)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>` : ''}
-    ${checksCard(flags, shifts.length, rules)}
+    ${checksCard(flags, shifts.length, rules, p.id)}
     <div class="seg"><button data-m="day" class="${mode === 'day' ? 'on' : ''}">By day</button><button data-m="type" class="${mode === 'type' ? 'on' : ''}">By pay type</button></div>
     ${body}
     <p class="mute sm">Per-shift pay is hours × rate, so it may differ from the payslip by a few cents.</p>
     <button class="btn ghost danger" id="del">Remove this payslip</button>`;
+  document.querySelectorAll('.chk').forEach((b) => (b.onclick = () => { toggleChecked(p.id, b.dataset.t); const y = window.scrollY; viewDetail(id); window.scrollTo(0, y); }));
   document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { mode = b.dataset.m; viewDetail(id); }));
   $('#prt').onclick = () => window.print();
   $('#del').onclick = () => { if (confirm('Remove this payslip from this device?')) { save(load().filter((x) => x.id !== id)); location.hash = '#/'; } };
