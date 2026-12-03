@@ -52,3 +52,8 @@ tr.tot td{font-weight:700}
 .why.warn,.flag.warn{background:var(--t1);color:var(--ink)}
 .flag{border-left:4px solid var(--mute)}.flag.warn{border-left-color:var(--warn)}
 .warnline{color:var(--warn);font-weight:600;margin-top:4px}
+
+.shift.overnight{background:linear-gradient(90deg,var(--t3),transparent 60%)}
+.segs{grid-column:1/-1;margin-top:4px;border-left:3px solid var(--t3);padding-left:10px;display:grid;gap:6px}
+.seg-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;font-size:14px}
+.seg-row .why{flex-basis:100%}

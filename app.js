@@ -1,5 +1,5 @@
 import { parsePayslipText, validate, shiftsOf, friendlyType } from './parser.js';
-import { analyse } from './analysis.js';
+import { analyse, blocks } from './analysis.js';
 
 const $ = (s) => document.querySelector(s);
 const app = $('#app');
@@ -118,12 +118,37 @@ function shiftRow(s, showDate) {
   </div>`;
 }
 
+const wd = (iso) => dt(iso, { weekday: 'short' });
+const nextDay = (iso) => new Date(Date.parse(iso.slice(0, 10) + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+// A block crosses midnight if it runs past 00:00 (ending exactly at 00:00 stays on its own day).
+const crossesMidnight = (b) => b.end.slice(0, 10) > b.start.slice(0, 10) && !(b.end.slice(0, 10) === nextDay(b.start) && b.end.slice(11) === '00:00');
+
+function overnightRow(b) {
+  const pay = b.shifts.reduce((a, s) => a + (s.pay || 0), 0);
+  const seg = (s) => `<div class="seg-row">
+    <span>${s.start.slice(0, 10) !== b.start.slice(0, 10) ? `<b>${esc(wd(s.start))}</b> ` : ''}${hm(s.start)} – ${hm(s.end)}${badge(s)}</span>
+    <span class="num mute">${hrs(s.hours)} @ ${$$(s.rate)} · ${$$(s.pay)}</span>
+    ${s.why ? `<div class="why">${esc(s.why)}</div>` : ''}
+    ${(s.flags || []).map((f) => `<div class="why warn">⚠ ${esc(f.title)}</div>`).join('')}
+  </div>`;
+  return `<div class="shift overnight">
+    <div class="t">🌙 ${hm(b.start)} <span class="mute">${esc(wd(b.start))}</span> → ${hm(b.end)} <span class="mute">${esc(wd(b.end))}</span><span class="badge mn">Overnight</span></div>
+    <div class="pay num">${$$(pay)}</div>
+    <div class="meta">${hrs(b.hours)} worked through midnight · ${esc(b.shifts[0].code)}</div>
+    <div class="segs">${b.shifts.map(seg).join('')}</div>
+  </div>`;
+}
+
 function dayCards(shifts, showWeekday = true) {
+  // Join pieces that run back-to-back (e.g. Sat 21:30-00:00 + Sun 00:00-02:00) so overnight work shows once, under the day it started.
   const days = new Map();
-  for (const s of shifts) { const d = s.start.slice(0, 10); (days.get(d) || days.set(d, []).get(d)).push(s); }
-  return [...days].map(([d, ss]) => {
-    const h = ss.reduce((a, s) => a + s.hours, 0), p = ss.reduce((a, s) => a + (s.pay || 0), 0);
-    return `<div class="card day"><div class="dayhead"><span>${esc(showWeekday ? dDay(d) : dShort(d))}</span><span class="num"><small>${hrs(h)} · </small>${$$(p)}</span></div>${ss.map((s) => shiftRow(s)).join('')}</div>`;
+  for (const b of blocks(shifts, 0.5)) { const d = b.start.slice(0, 10); (days.get(d) || days.set(d, []).get(d)).push(b); }
+  return [...days].sort((x, y) => x[0].localeCompare(y[0])).map(([d, bs]) => {
+    const all = bs.flatMap((b) => b.shifts);
+    const h = all.reduce((a, s) => a + s.hours, 0), p = all.reduce((a, s) => a + (s.pay || 0), 0);
+    const rows = bs.map((b) => (crossesMidnight(b) ? overnightRow(b) : b.shifts.map((s) => shiftRow(s)).join(''))).join('');
+    const ov = bs.some(crossesMidnight);
+    return `<div class="card day"><div class="dayhead"><span>${esc(showWeekday ? dDay(d) : dShort(d))}${ov ? ' <small>· into ' + esc(wd(nextDay(d))) + '</small>' : ''}</span><span class="num"><small>${hrs(h)} · </small>${$$(p)}</span></div>${rows}</div>`;
   }).join('');
 }
 

@@ -45,7 +45,7 @@ const byDay = (shifts) => {
 };
 
 // Merge shifts into continuous blocks; a gap of gapMin minutes or more starts a new block.
-function blocks(shifts, gapMin) {
+export function blocks(shifts, gapMin) {
   const out = [];
   for (const s of [...shifts].sort((a, b) => a.start.localeCompare(b.start))) {
     const last = out[out.length - 1];
