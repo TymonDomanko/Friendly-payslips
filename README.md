@@ -47,3 +47,17 @@ The base-rate check reads the level from the shift notes on each payslip ("LPA L
 
 ## Deputy roster check
 Import your Deputy calendar (an `.ics` file) from the Payslips page and each payslip gets a **Roster check**: every rostered shift is matched with the paid shifts, and it flags a rostered shift that isn't on the payslip, pay that is less than the roster (after the unpaid meal break), an unpaid break that wasn't taken off, and paid time that isn't in the roster. The calendar is read in your browser and kept on the device; it is included in backups and removed by **Delete all data**. Re-importing a newer file adds new shifts and updates changed ones, and the app remembers when it last saw each shift. Carriageworks pays a shift that is cancelled or edited with under 24 hours' notice, so a shift that disappears, or is shortened, after that cut-off and wasn't paid is flagged (a warning when the imports prove it was late, a note when it could have been either side of the cut-off). Import often, ideally daily: the app can only date a change to between two imports, and it can't see a change made before your first import. Because a rostered shift is paid in full even when you finish early, paying less than the roster is a warning; paying more (for example, working past the finish) is only a note.
+
+## Sync on open (optional)
+The roster can refresh itself every time you open the app (and when you return to it after 10 minutes). It is off until you paste a sync address into the **Sync on open** card on the Payslips page.
+
+Deputy's calendar link doesn't send the headers a browser needs to let a web page read it (checked: the response has no `Access-Control-Allow-Origin`), so the app can't fetch it directly. The fix is a tiny helper that you run in your own free Cloudflare account, in `tools/deputy-proxy/worker.js`:
+
+1. In Cloudflare, go to Workers & Pages, create a Worker and paste in `tools/deputy-proxy/worker.js`.
+2. In the Worker's Settings, Variables and Secrets, add:
+   - `DEPUTY_URL` (secret): your full Deputy calendar link. It stays here and is never put in the app or this repository.
+   - `SYNC_KEY` (secret): any long random string.
+   - `ALLOW_ORIGIN` (text): `https://tymondomanko.github.io`
+3. Deploy, then paste `https://<your-worker>.workers.dev/?key=<your SYNC_KEY>` into **Sync on open** and tap **Turn on**.
+
+The app stores that address on your device only, leaves it out of backups, and **Delete all data** removes it. Cloudflare can see the roster passing through your worker; payslips are never sent anywhere. The sync button shows the last result, and a failed sync (offline, wrong key) keeps the roster you already have.

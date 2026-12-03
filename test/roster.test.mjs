@@ -67,3 +67,15 @@ let e1 = mergeRoster([], orig2, '2026-11-20T09:00'); let e2 = mergeRoster(e1, [m
 assert.ok(!compareRoster(ps, e2).flags.some((f) => /changed with under 24/.test(f.title)));
 assert.match(nowLocal(new Date('2026-11-22T21:00:00Z')), /^2026-11-23T08:00$/);
 console.log('notice ok');
+
+// ---- real Deputy file shape: folded lines, a VALARM with its own DESCRIPTION, VTIMEZONE blocks ----
+const real = [
+  'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VTIMEZONE', 'TZID:Australia/Sydney', 'BEGIN:STANDARD', 'DTSTART:20260405T020000', 'TZOFFSETTO:+1000', 'END:STANDARD', 'END:VTIMEZONE',
+  'BEGIN:VEVENT', 'UID:DEP-abc-42569', 'DTSTAMP:20261203T123355Z', 'CREATED:20261023T134101Z',
+  'DESCRIPTION;LANGUAGE=en:Show A - Bump InBreaks: \\nMeal Brea', ' k (Unpaid): 30 mins\\n\\nOpen in Deputy: https://m.dpty.me/?link=https%3A%2F%2Fx.deputy.com%2F%23roster%2Frecord%2F42569&appLink=x',
+  'DTSTART;TZID=Australia/Sydney:20261123T080000', 'DTEND;TZID=Australia/Sydney:20261123T160000', 'SUMMARY;LANGUAGE=en:[X] Technician ',
+  'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION;LANGUAGE=en:Your shift Technician starts in 1 hour', 'TRIGGER:-PT1H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR',
+].join('\r\n');
+const re = parseIcs(real);
+assert.equal(re.length, 1); assert.equal(re[0].meal, 30, 'the alarm text must not replace the shift description'); assert.equal(re[0].name, 'Show A - Bump In'); assert.equal(re[0].id, 'd42569');
+console.log('deputy format ok');

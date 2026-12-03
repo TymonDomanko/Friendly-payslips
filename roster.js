@@ -27,9 +27,11 @@ const unescapeIcs = (s) => s.replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace
 export function parseIcs(text) {
   const lines = text.replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n'); // unfold wrapped lines
   const events = [];
-  let cur = null;
+  let cur = null, alarm = false;
   for (const line of lines) {
-    if (line === 'BEGIN:VEVENT') { cur = {}; continue; }
+    if (line === 'BEGIN:VEVENT') { cur = {}; alarm = false; continue; }
+    if (line === 'BEGIN:VALARM') { alarm = true; continue; } // an alarm has its own DESCRIPTION, which must not replace the shift's
+    if (line === 'END:VALARM') { alarm = false; continue; }
     if (line === 'END:VEVENT') {
       if (cur && cur.start && cur.end && cur.end > cur.start && !/cancel/i.test(cur.status || '')) {
         const desc = cur.description || '';
@@ -40,7 +42,7 @@ export function parseIcs(text) {
       }
       cur = null; continue;
     }
-    if (!cur) continue;
+    if (!cur || alarm) continue;
     const i = line.indexOf(':');
     if (i < 0) continue;
     const [key, ...ps] = line.slice(0, i).split(';');

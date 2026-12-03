@@ -24,6 +24,9 @@ const saveHol = (h) => localStorage.setItem(HKEY, JSON.stringify(h));
 const RKEY = 'friendly-payslips.roster.v1';
 const loadRoster = () => { try { const r = JSON.parse(localStorage.getItem(RKEY)); return Array.isArray(r) ? r : []; } catch { return []; } };
 const saveRoster = (r) => localStorage.setItem(RKEY, JSON.stringify(r));
+const SKEY = 'friendly-payslips.sync.v1'; // { url, at, ok, msg } - optional sync address, kept on this device and left out of backups
+const loadSync = () => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch { return {}; } };
+const saveSync = (o) => localStorage.setItem(SKEY, JSON.stringify(o));
 const hols = () => holidayMap(loadHol());
 const sorted = (list) => [...list].sort((a, b) => (b.periodEnd || '').localeCompare(a.periodEnd || ''));
 
@@ -222,6 +225,37 @@ function rosterImportCard() {
   return `<div class="card"><div class="row backup"><div><b>Deputy roster</b><div class="mute sm">${esc(span)}. Import your Deputy calendar (.ics) and each payslip is checked against your rostered shifts. Import often (daily is best): a shift cancelled or changed with under 24 hours' notice can only be spotted if it was seen before it changed.</div></div>
     <span style="display:flex;gap:8px"><button class="btn ghost" id="rimp">Import</button>${r.length ? '<button class="btn ghost danger" id="rclr">Clear</button>' : ''}</span></div></div>`;
 }
+// Fetch the roster from the sync address (a proxy you run; see tools/deputy-proxy). Used on open and on demand.
+let syncing = null;
+function syncRoster(manual = false) {
+  const cfg = loadSync();
+  if (!cfg.url) return Promise.resolve();
+  syncing = syncing || doSync(cfg, manual).finally(() => { syncing = null; });
+  return syncing;
+}
+async function doSync(cfg, manual) {
+  const done = (ok, msg) => { saveSync({ ...loadSync(), at: Date.now(), ok, msg }); const h = location.hash || '#/'; if (h === '#/' || h.startsWith('#/p/')) render(); if (manual || !ok) toast(msg); };
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 15000);
+    const r = await fetch(cfg.url, { cache: 'no-store', signal: ctl.signal }).finally(() => clearTimeout(t));
+    if (!r.ok) return done(false, r.status === 401 ? 'Sync address rejected (wrong key)' : `Sync failed (${r.status})`);
+    const text = await r.text();
+    if (!text.includes('BEGIN:VCALENDAR')) return done(false, 'Sync address did not return a calendar');
+    const events = parseIcs(text);
+    saveRoster(mergeRoster(loadRoster(), events));
+    done(true, `Roster synced: ${events.length} shift${events.length !== 1 ? 's' : ''}`);
+  } catch (e) { done(false, e && e.name === 'AbortError' ? 'Sync timed out' : "Couldn't reach the sync address (offline, or the address is wrong)"); }
+}
+function syncCard() {
+  const c = loadSync();
+  const when = c.at ? new Date(c.at).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  const status = c.url ? (c.at ? `${c.ok ? '✓' : '⚠'} ${esc(c.msg || '')} (${esc(when)})` : 'Waiting for the first sync') : 'Off';
+  return `<div class="card"><b>Sync on open</b> <span class="mute sm">(optional)</span>
+    <div class="mute sm">Fetch the roster every time you open the app. Deputy doesn't let a web page read its calendar link directly, so this needs a small helper you run yourself (see the README, "Sync on open"). Paste its address here.</div>
+    <div class="sync"><input id="syncurl" type="url" inputmode="url" autocomplete="off" placeholder="https://your-worker.workers.dev/?key=..." value="${esc(c.url || '')}"><button class="btn ghost" id="syncsave">${c.url ? 'Save' : 'Turn on'}</button>${c.url ? '<button class="btn ghost" id="syncnow">Sync now</button><button class="btn ghost danger" id="syncoff">Off</button>' : ''}</div>
+    <div class="sm ${c.ok === false ? 'warnline' : 'mute'}">${status}</div></div>`;
+}
 async function importRoster(file) {
   try {
     const events = parseIcs(await file.text());
@@ -269,6 +303,7 @@ function viewList() {
     <div class="card"><div class="row backup"><div><b>Backup</b><div class="mute sm">Save all payslips to a file, or restore them on another device.</div></div>
       <span style="display:flex;gap:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore</button></span></div></div>
     ${rosterImportCard()}
+    ${syncCard()}
     <p class="privacy"><a href="#" id="howto">How it works</a> · <a href="#/privacy">Privacy</a> · Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
   $('#pick').onclick = () => $('#file').click();
   const inst = $('#install');
@@ -277,6 +312,16 @@ function viewList() {
   $('#rimp').onclick = () => $('#rosterfile').click();
   const rclr = $('#rclr');
   if (rclr) rclr.onclick = () => { if (confirm('Clear the imported roster from this device?')) { localStorage.removeItem(RKEY); render(); } };
+  $('#syncsave').onclick = () => {
+    const url = $('#syncurl').value.trim();
+    let u; try { u = new URL(url); } catch { return toast('That is not a web address'); }
+    if (u.protocol !== 'https:') return toast('The sync address must start with https://');
+    if (/(^|\.)deputy\.com$/i.test(u.hostname)) return toast("Deputy blocks web pages from reading its link. Paste your helper's address instead (README, Sync on open).");
+    saveSync({ url, at: 0 });
+    syncRoster(true);
+  };
+  const sn = $('#syncnow'); if (sn) sn.onclick = () => syncRoster(true);
+  const so = $('#syncoff'); if (so) so.onclick = () => { localStorage.removeItem(SKEY); toast('Sync turned off'); render(); };
   $('#howto').onclick = (e) => { e.preventDefault(); tour(); };
   $('#bk').onclick = backup;
   $('#rs').onclick = () => $('#restore').click();
@@ -340,6 +385,7 @@ function viewPrivacy() {
       <p>The app is a set of static files on GitHub Pages. Like any website, GitHub can see ordinary visit information such as your IP address and which files were loaded. It cannot see your payslips because they never leave this device.</p></div>
     <div class="card priv"><h3>What is stored on this device</h3><ul>
       <li>Your payslips (${n} now), any edits to the holiday list, and your Deputy roster if you import one (${loadRoster().length} shifts now).</li>
+      <li>If you turn on <b>Sync on open</b>, the address you pasted is stored here too (it is left out of backups). While it is on, opening the app contacts that address, which is a helper you run yourself, to fetch the roster. Payslips are never sent.</li>
       <li>A shared PDF waits briefly in a temporary cache after you use Share on Android, and is deleted as soon as it is read.</li>
       <li>The app asks the browser to keep this data so it isn't cleared when storage runs low. Browsers may decline.</li>
       <li>Anyone who can unlock this device and open the app can read your payslips.</li></ul></div>
@@ -349,11 +395,11 @@ function viewPrivacy() {
       <li>The optional iPhone Shortcut briefly puts payslip text in the address bar. The app removes it from the address bar and history straight away.</li>
       <li>On a shared computer, clear the data below when you finish.</li></ul></div>
     <div class="card priv"><h3>Delete everything</h3>
-      <p>Removes all payslips, holiday edits, the imported roster and the first-time walkthrough flag from this device. This can't be undone, so back up first if you want a copy.</p>
+      <p>Removes all payslips, holiday edits, the imported roster, the sync address and the first-time walkthrough flag from this device. This can't be undone, so back up first if you want a copy.</p>
       <button class="btn ghost danger" id="wipe">Delete all data from this device</button></div>`;
   $('#wipe').onclick = async () => {
     if (!confirm('Delete all payslips and settings from this device? This cannot be undone.')) return;
-    [KEY, HKEY, RKEY, TOUR_KEY].forEach((k) => localStorage.removeItem(k));
+    [KEY, HKEY, RKEY, SKEY, TOUR_KEY].forEach((k) => localStorage.removeItem(k));
     try { await caches.delete('shared-inbox'); } catch {}
     toast('All data deleted');
     location.hash = '#/';
@@ -590,6 +636,11 @@ if ('serviceWorker' in navigator) {
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // ask the browser not to evict saved payslips
 render();
+// Sync on open, and again when you come back to the app after a while.
+let lastSyncTry = 0;
+function autoSync() { if (loadSync().url && Date.now() - lastSyncTry > 10 * 60000) { lastSyncTry = Date.now(); syncRoster(false); } }
+autoSync();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(); });
 if (new URLSearchParams(location.search).has('shared')) {
   const none = new URLSearchParams(location.search).get('shared') === '0';
   history.replaceState(null, '', location.pathname + location.hash);
