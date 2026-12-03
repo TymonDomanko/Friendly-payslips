@@ -108,12 +108,36 @@ async function importFiles(files) {
   if (ok) { toast(`Added ${ok} payslip${ok > 1 ? 's' : ''}`); location.hash = ok === 1 && last ? '#/p/' + encodeURIComponent(last.id) : '#/'; render(); }
 }
 
-async function readSharedInbox() {
+function importSharedText(text) {
+  // A link (or a message with a link) isn't the payslip itself.
+  if (/https?:\/\//.test(text) && !/Period Starting/i.test(text)) {
+    toast("That was a link, not the payslip. In Employment Hero open the payslip and share the PDF itself.");
+    return;
+  }
+  try {
+    const p = importText(text);
+    toast('Added payslip');
+    location.hash = '#/p/' + encodeURIComponent(p.id);
+    render();
+  } catch (e) { toast(e.message || 'Could not read what was shared'); }
+}
+
+let inbox = null;
+function readSharedInbox() {
+  inbox = inbox || doReadSharedInbox().finally(() => { inbox = null; });
+  return inbox;
+}
+async function doReadSharedInbox() {
   if (!('caches' in window)) return;
   const cache = await caches.open('shared-inbox');
   const keys = await cache.keys();
   const files = [];
-  for (const k of keys) { const r = await cache.match(k); files.push({ name: 'shared payslip', arrayBuffer: () => r.arrayBuffer() }); await cache.delete(k); }
+  for (const k of keys) {
+    const r = await cache.match(k);
+    await cache.delete(k);
+    if (new URL(k.url).pathname.endsWith('.txt')) importSharedText(await r.text());
+    else files.push({ name: 'shared payslip', arrayBuffer: () => r.arrayBuffer() });
+  }
   if (files.length) await importFiles(files);
 }
 
@@ -180,11 +204,17 @@ function dayCards(shifts, showWeekday = true) {
 
 // ---------- views ----------
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEvt = null;
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+function installCard() {
+  if (!installEvt || standalone) return '';
+  return `<div class="card row"><div><b>Install the app</b><div class="mute sm">Then you can Share payslips straight into it.</div></div><button class="btn" id="install">Install</button></div>`;
+}
 function setupCard(hasPayslips) {
   const ios = `<ol class="sm steps"><li><b>Add to Home Screen first:</b> in Safari tap Share, then Add to Home Screen, and open it from there. Your payslips are stored in that app, and Safari and the home screen app don't share data.</li>
     <li><b>Each payslip:</b> in Employment Hero tap Share, choose <b>Save to Files</b>, then open this app and tap <b>Choose payslip PDF</b>.</li>
     <li><b>Optional one-tap Shortcut (untested):</b> in the Shortcuts app make a shortcut that accepts PDFs from the Share Sheet, runs <i>Get Text from Input</i>, URL-encodes the text, and opens <code>${esc(location.origin + location.pathname)}#/import?text=</code> followed by the encoded text. The text goes in the part of the address after # and is never sent to a server.</li></ol>`;
-  const android = `<ol class="sm steps"><li>In Chrome open the menu and choose <b>Install app</b>.</li><li>In Employment Hero tap <b>Share</b> and pick Friendly Payslips.</li></ol>`;
+  const android = `<ol class="sm steps"><li>In Chrome open the menu and choose <b>Install app</b>${standalone ? ' (already installed)' : ''}.</li><li>In Employment Hero tap <b>Share</b> and pick Friendly Payslips.</li></ol>`;
   return `<details class="card"${isIOS && !hasPayslips ? ' open' : ''}><summary>${isIOS ? 'Using an iPhone' : 'Share straight from Employment Hero'}</summary>${isIOS ? ios : android}${isIOS ? '' : '<p class="sm mute">On iPhone: save the PDF to Files and choose it here.</p>'}</details>`;
 }
 
@@ -197,6 +227,7 @@ function viewList() {
     ${w ? `<div class="sm warnline">⚠ ${w} thing${w > 1 ? 's' : ''} to check</div>` : ''}
   </a>`; }).join('');
   app.innerHTML = `
+    ${installCard()}
     <div class="drop" id="drop"><p><b>Share a payslip PDF here</b><br><span class="mute sm">From Employment Hero tap <b>Share</b> and pick Friendly Payslips, or choose a file.</span></p>
       <button class="btn" id="pick">Choose payslip PDF</button>
       <details><summary>PDF not working? Paste the text instead</summary>
@@ -208,6 +239,8 @@ function viewList() {
       <span style="display:flex;gap:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore</button></span></div></div>
     <p class="privacy">Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
   $('#pick').onclick = () => $('#file').click();
+  const inst = $('#install');
+  if (inst) inst.onclick = async () => { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); };
   $('#pastego').onclick = () => { try { const p = importText($('#paste').value); toast('Added payslip'); location.hash = '#/p/' + encodeURIComponent(p.id); } catch (e) { toast(e.message); } };
   $('#bk').onclick = backup;
   $('#rs').onclick = () => $('#restore').click();
@@ -362,11 +395,28 @@ $('#restore').onchange = (e) => { if (e.target.files[0]) restore(e.target.files[
 window.addEventListener('hashchange', render);
 window.__app = { importText, render, pdfToText };
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (!location.hash || location.hash === '#/') render(); });
+window.addEventListener('appinstalled', () => { installEvt = null; toast('Installed'); render(); });
+
+function showUpdate() {
+  if ($('#upd')) return;
+  const d = document.createElement('div');
+  d.id = 'upd';
+  d.innerHTML = 'A new version is ready <button class="btn" id="updgo">Reload</button>';
+  document.body.append(d);
+  $('#updgo').onclick = () => location.reload();
+}
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller; // false on the very first visit, so no banner then
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) showUpdate(); });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // ask the browser not to evict saved payslips
 render();
 if (new URLSearchParams(location.search).has('shared')) {
+  const none = new URLSearchParams(location.search).get('shared') === '0';
   history.replaceState(null, '', location.pathname + location.hash);
+  if (none) toast("That didn't look like a payslip PDF. In Employment Hero open the payslip and share the PDF.");
   navigator.serviceWorker?.ready.then(readSharedInbox);
   readSharedInbox();
 }

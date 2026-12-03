@@ -78,3 +78,5 @@ details.why summary::before{content:'ⓘ';margin-right:6px;color:var(--brand)}
 details.why summary::after{content:'›';margin-left:auto;font-size:18px;color:var(--mute);transition:transform .15s}
 details.why[open] summary::after{transform:rotate(90deg)}
 .whyfull{padding:0 10px 8px 10px}
+
+#upd{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:480px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px 10px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:10;font-weight:600}

@@ -19,3 +19,8 @@ Static files, no build. `python3 -m http.server` for local use. Sharing from oth
 - PDF reading uses the pdf.js "legacy" build plus small polyfills (`vendor/polyfills.mjs`, loaded in the page and the worker) so it works before iOS 17.4.
 - Optional Shortcut: accept PDFs from the Share Sheet, run *Get Text from Input*, URL-encode, then open `<site>/#/import?text=<encoded text>`. The text stays in the URL fragment (never sent to a server) and is removed from the address bar after import. Untested on a real iPhone; the parser copes with text where each table cell is on its own line (`test/fragments.test.mjs`).
 - Backup and CSV export use the share sheet (Save to Files) where available.
+
+## Android
+- Installing from Chrome (menu, Install app, or the Install button in the app) lets you Share a payslip straight into it. The share target accepts PDFs (including ones sent as a generic file type, verified by the `%PDF-` header), and shared text: payslip text is read, a link is explained rather than ignored.
+- Long-press the app icon for shortcuts to All shifts and Holidays.
+- When a new version is deployed the app shows a "Reload" banner instead of needing a manual close and reopen.
