@@ -4,9 +4,11 @@
 //   cl 62.2/62.3  meal breaks            cl 63.2  casual overtime (daily after 8h, weekly after 38h)
 //   cl 63.3(c)  midnight-7am 225%        cl 63.3(d)  10 hour break after overtime
 //   cl 63.4(b)  Sunday 225%, min 4h      cl 11.1  Level 5 minimum rate $30.37 from 1 Jul 2026
-// All award percentages are of the *minimum* hourly rate (no loading); casual overtime/penalty
-// percentages already include the loading. Your employer may pay more than the award (an agreement
-// can), which is fine; the checks only flag pay that looks BELOW it or inconsistent.
+// Carriageworks' own "Award Guidelines for Casuals" sets the expected pay: time and a half for the first
+// 2 overtime hours, then double time, and double time on Sundays and midnight-7am, applied to the
+// loaded rate. That is above the award minimum (175% / 225% of the unloaded minimum rate), so the
+// expected rate used here is the higher of the two. Guideline minimum engagement is 4 hours (award 3).
+// It also adds a $21.20 meal allowance and late-night transport reimbursement.
 import { shiftsOf } from './parser.js';
 
 export const AWARD = {
@@ -15,7 +17,8 @@ export const AWARD = {
   minDayHours: 3, mealAfterHours: 5, mealBreakMin: 30, restHours: 10, sundayMinHours: 4,
   level5Min: 30.37, level5From: '2026-07-01',
 };
-export const BASIS = 'Live Performance Award 2020, Production and Support staff, casual (cl 57-63)';
+export const GUIDE = { ot1: 1.5, ot2: 2.0, penalty: 2.0, minDayHours: 4, mealAllowance: 21.20, lateAfter: '23:30', earlyBefore: '07:00' }; // × loaded rate
+export const BASIS = "Live Performance Award 2020 (casual, Production and Support staff) and Carriageworks' casual award guidelines";
 
 const EPS = 0.01, H = 3600000;
 const near = (a, b, t = 0.02) => a != null && Math.abs(a - b) < t;
@@ -33,7 +36,12 @@ export function kindOf(s) {
   if (/sunday/i.test(s.type)) return 'sunday';
   if (/saturday/i.test(s.type)) return 'saturday';
   if (/public\s*holiday/i.test(s.type)) return 'holiday';
-  if (/overtime/i.test(s.type) || (s.mult != null && s.mult > 1.2)) return near(s.mult, 1.5, 0.05) ? 'ot15' : 'ot2';
+  if (/overtime/i.test(s.type) || (s.mult != null && s.mult > 1.2)) {
+    // Tier comes from the pay type's own label ("Overtime x 1.5"), not the rate paid, so underpaid lines are still classed correctly.
+    const lab = s.type.match(/x\s*(\d+(?:\.\d+)?)/i);
+    if (lab) return parseFloat(lab[1]) >= 2 ? 'ot2' : 'ot15';
+    return near(s.mult, 1.5, 0.05) ? 'ot15' : 'ot2';
+  }
   return 'ordinary';
 }
 const isOT = (s) => s.kind === 'ot15' || s.kind === 'ot2';
@@ -72,13 +80,15 @@ export function analyse(ps, all = [ps]) {
   const flag = (level, title, detail, sh) => { const f = { level, title, detail }; flags.push(f); if (sh) sh.flags.push(f); };
 
   const minRate = ps.baseRate ? (ps.loading ? ps.baseRate - ps.loading : ps.baseRate / 1.25) : null; // award "minimum hourly rate"
-  const floor = (pct) => (minRate ? minRate * pct : null);
+  // Expected rate: the higher of the award minimum and Carriageworks' guideline multiple of the loaded rate.
+  const guideMult = (pct) => (pct === AWARD.ot1 ? GUIDE.ot1 : GUIDE.ot2);
+  const floor = (pct) => (minRate ? Math.max(minRate * pct, ps.baseRate * guideMult(pct)) : null);
   const casual = ps.earnings.some((e) => /casual/i.test(e.label)) || shifts.some((s) => /casual/i.test(s.role || ''));
   const info = { basis: BASIS, applies: casual && !!minRate, minRate };
   if (!info.applies) return { shifts, flags, rules: info };
 
   const below = (rate, pct) => rate != null && floor(pct) != null && rate < floor(pct) - 0.011;
-  const cmp = (s, pct) => `paid ${$(s.rate)}/h; award minimum ${$(floor(pct))}/h (${Math.round(pct * 100)}% of ${$(minRate)})`;
+  const cmp = (s, pct) => `paid ${$(s.rate)}/h; Carriageworks guideline ${$(ps.baseRate * guideMult(pct))}/h (${x(guideMult(pct))} of ${$(ps.baseRate)}); award minimum ${$(minRate * pct)}/h`;
 
   // Weekly non-overtime hours, cumulative (Mon-Sun weeks), for explaining weekly overtime.
   const weekKey = (iso) => { const d = new Date(iso.slice(0, 10) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
@@ -115,7 +125,7 @@ export function analyse(ps, all = [ps]) {
 
       // Pay below the award minimum for the kind of work.
       const need = { ot15: AWARD.ot1, ot2: AWARD.ot2, sunday: AWARD.penalty, night: AWARD.penalty, holiday: AWARD.penalty }[s.kind];
-      if (need && below(s.rate, need)) flag('warn', `${dayName(d)} ${s.start.slice(11, 16)}: below award rate`, `${s.type}: ${cmp(s, need)}.`, s);
+      if (need && below(s.rate, need)) flag('warn', `${dayName(d)} ${s.start.slice(11, 16)}: below expected rate`, `${s.type}: ${cmp(s, need)}.`, s);
     }
 
     if (ord > AWARD.dailyHours + EPS) {
@@ -124,7 +134,7 @@ export function analyse(ps, all = [ps]) {
       const excess = ord - AWARD.dailyHours, h1 = Math.min(AWARD.tier1Hours, excess), h2 = excess - h1;
       const est = minRate ? h1 * (floor(AWARD.ot1) - rate) + h2 * (floor(AWARD.ot2) - rate) : null;
       flag('warn', `${dayName(d)}: ${fmtH(ord)} paid at ordinary rate`,
-        `Over 8 ordinary hours in a day is overtime for casuals (cl 63.2(b)): 175% for the first 2 hours, then 225%. About ${fmtH(excess)} should have been overtime${est > 0 ? `, roughly ${$(est)} more before tax` : ''}.`, ordShifts[ordShifts.length - 1]);
+        `Over 8 ordinary hours in a day is overtime for casuals (cl 63.2(b)): time and a half for the first 2 hours, then double time (Carriageworks guidelines; the award minimum is 175% then 225% of the unloaded rate). About ${fmtH(excess)} should have been overtime${est > 0 ? `, roughly ${$(est)} more before tax` : ''}.`, ordShifts[ordShifts.length - 1]);
     }
     if (ot15 > AWARD.tier1Hours + EPS) {
       flag('warn', `${dayName(d)}: ${fmtH(ot15)} at ×1.5`, 'Daily overtime steps up to 225% of the minimum rate after the first 2 hours (cl 63.2(b)(ii)).', [...ss].reverse().find((s) => s.kind === 'ot15'));
@@ -145,11 +155,12 @@ export function analyse(ps, all = [ps]) {
       `${b.start.slice(11, 16)} to ${b.end.slice(11, 16)} with no break of ${AWARD.mealBreakMin} minutes or more. Casuals working over 5 continuous hours without a meal break are paid 225% of the minimum rate for the missed break (cl 62.3(a)). No meal break payment is on this payslip.`, b.shifts[0]);
   }
 
-  // Minimum 3 consecutive hours per day (merge gaps up to 1h, e.g. meal breaks).
+  // Minimum consecutive hours per day (merge gaps up to 1h, e.g. meal breaks): award 3h, Carriageworks 4h.
   const dayBlocks = new Map();
   for (const b of blocks(shifts, 60)) { const d = b.start.slice(0, 10); dayBlocks.set(d, Math.max(dayBlocks.get(d) || 0, b.hours)); }
-  for (const [d, h] of dayBlocks) if (h < AWARD.minDayHours - EPS) {
-    flag('info', `${dayName(d)}: only ${fmtH(h)} worked`, 'Casual ordinary hours are a minimum of 3 consecutive hours per day (cl 61.2(a)). Check you were paid at least 3 hours.');
+  for (const [d, h] of dayBlocks) {
+    if (h < AWARD.minDayHours - EPS) flag('warn', `${dayName(d)}: only ${fmtH(h)} worked`, 'Casual ordinary hours are a minimum of 3 consecutive hours per day (cl 61.2(a)); Carriageworks engages casuals for at least 4. Check you were paid for the minimum.');
+    else if (h < GUIDE.minDayHours - EPS) flag('info', `${dayName(d)}: only ${fmtH(h)} worked`, 'Carriageworks engages casuals for a minimum of 4 consecutive hours (the award minimum is 3). Check you were paid 4 hours.');
   }
 
   // Sunday: minimum 4 hours when starting work on a Sunday (not when continuing from Saturday).
@@ -175,6 +186,27 @@ export function analyse(ps, all = [ps]) {
     const bad = n.shifts.filter((s) => ms(s.start) < cutoff && below(s.rate, AWARD.penalty));
     if (bad.length) flag('warn', `${dayName(n.start.slice(0, 10))}: started ${fmtH((ms(n.start) - ms(a.end)) / H)} after overtime`,
       `After overtime you're entitled to a 10 hour break; starting sooner is paid at 225% of the minimum rate until released (cl 63.3(d)). ${cmp(bad[0], AWARD.penalty)}.`, bad[0]);
+  }
+
+  // Meal allowance: worked between 00:00 and 08:00 and continuing past 08:00, unless starting at or after 05:00.
+  if (!ps.earnings.some((e) => /meal/i.test(e.label))) {
+    for (const b of allBlocks) {
+      for (let t = ms(b.start.slice(0, 10) + 'T00:00'); t <= ms(b.end); t += 86400000) {
+        if (ms(b.start) < t + 5 * H && ms(b.end) > t + 8 * H) {
+          flag('info', `${dayName(b.start.slice(0, 10))}: meal allowance may be owed`, `You worked from ${b.start.slice(11, 16)} past 8am. Carriageworks pays a ${$(GUIDE.mealAllowance)} meal allowance for each interval before you finish when work runs from midnight-8am and past 8am (not if you start at or after 5am). None is on this payslip.`, b.shifts[0]);
+          break;
+        }
+      }
+    }
+  }
+
+  // Late-night transport: shifts finishing after 23:30 or starting before 07:00 (claim within a month, with receipt).
+  for (const b of blocks(shifts, 60)) {
+    const late = b.end.slice(0, 10) > b.start.slice(0, 10) || b.end.slice(11) > GUIDE.lateAfter;
+    if (late || b.start.slice(11) < GUIDE.earlyBefore) {
+      const by = new Date(b.end.slice(0, 10) + 'T00:00:00Z'); by.setUTCMonth(by.getUTCMonth() + 1);
+      flag('info', `${dayName(b.start.slice(0, 10))}: late-night transport`, `This shift ${late ? 'finished after 11:30pm' : 'started before 7am'}. Carriageworks reimburses public transport for these; claim with a receipt within one month (by ${dm(by.toISOString().slice(0, 10))}).`);
+    }
   }
 
   // Base rate vs award minimum (Level 5 only, after the 1 Jul 2026 increase).

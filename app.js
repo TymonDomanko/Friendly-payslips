@@ -208,13 +208,13 @@ async function restore(file) {
 
 function checksCard(flags, n, rules) {
   if (!n) return '';
-  const basis = `<p class="mute sm">Checked against the ${esc(rules.basis)}. Your employer may pay more than the award, which is fine. A flag means worth a look, not definitely wrong. Public holidays aren't checked.</p>`;
+  const basis = `<p class="mute sm">Checked against the ${esc(rules.basis)}. Pay above these is fine. A flag means worth a look, not definitely wrong. Public holidays aren't checked.</p>`;
   if (!rules.applies) return `<div class="card sm mute">Overtime checks only cover casual staff under the Live Performance Award, so this payslip wasn't checked.</div>`;
   const warns = flags.filter((f) => f.level === 'warn').length;
-  if (!flags.length) return `<div class="card sm"><b>✓ Nothing looks off.</b> Hours, overtime, Sunday and midnight-7am rates all meet the award.</div>${basis}`;
-  const head = warns ? `${warns} thing${warns > 1 ? 's' : ''} to check` : 'Notes';
-  const cards = flags.map((f) => `<div class="card flag ${f.level}"><b>${f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div></div>`).join('');
-  return `<h2>${head}</h2>${cards}${basis}`;
+  const card = (f) => `<div class="card flag ${f.level}"><b>${f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div></div>`;
+  const ok = warns ? '' : `<div class="card sm"><b>✓ Nothing looks off.</b> Hours, overtime, Sunday and midnight-7am rates all meet the guidelines.</div>`;
+  const head = warns ? `${warns} thing${warns > 1 ? 's' : ''} to check` : flags.length ? 'Notes' : '';
+  return `${ok}${head ? `<h2>${head}</h2>` : ''}${flags.map(card).join('')}${basis}`;
 }
 
 let mode = 'day';
