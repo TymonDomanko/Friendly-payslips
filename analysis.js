@@ -118,6 +118,7 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
             ? `Daily overtime (cl 63.2(b)): you'd worked ${fmtH(ord)} of ordinary time that day, and a casual working more than 8 is paid 175% of the minimum rate for the first 2 hours. ${cmp(s, AWARD.ot1)}.`
             : `Paid as overtime after only ${fmtH(ord)} of ordinary time that day. The award starts daily overtime after 8 hours, so this may come from your agreement or a break rule (cl 63.3(d)).`;
         s.short = weekly ? `Over ${AWARD.weeklyHours} hrs this week` : near(ord, AWARD.dailyHours, 0.26) ? `Worked over ${AWARD.dailyHours} hrs` : `Overtime after only ${fmtH(ord)}`;
+        if (!weekly && !near(ord, AWARD.dailyHours, 0.26)) s.generic = true;
         ot15 += s.hours;
       } else if (s.kind === 'ot2') {
         if (ot15 >= AWARD.tier1Hours - 0.26 || ord >= AWARD.dailyHours + AWARD.tier1Hours - 0.26) {
@@ -125,6 +126,7 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
           s.why = `Daily overtime beyond the first 2 hours (cl 63.2(b)(ii)): 225% of the minimum rate. ${cmp(s, AWARD.ot2)}.`;
         } else {
           // Paid at double time without 2 hours of time-and-a-half before it, so it is not the daily overtime step.
+          s.generic = true;
           s.short = 'Paid at double time';
           s.why = `Paid at double time. The award's 225% applies after the first 2 hours of overtime in a day, after 38 weekly hours, on Sundays, midnight to 7am and public holidays. Only ${fmtH(ord)} of ordinary time and ${fmtH(ot15)} of time-and-a-half came before this on the day, so this rate comes from weekly hours or from your agreement. ${cmp(s, AWARD.ot2)}.`;
         }
@@ -213,6 +215,18 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
     const a = allBlocks[i], n = allBlocks[i + 1];
     if (!a.shifts.some(isOT)) continue;
     const cutoff = ms(a.end) + AWARD.restHours * H;
+    // Everything worked from the next start until a 10 hour break is paid at 225%, so explain each shift in that stretch.
+    if (ms(n.start) < cutoff) {
+      const gap = (ms(n.start) - ms(a.end)) / H;
+      for (let j = i + 1; j < allBlocks.length && (j === i + 1 || ms(allBlocks[j].start) - ms(allBlocks[j - 1].end) < AWARD.restHours * H); j++) {
+        for (const s of allBlocks[j].shifts) {
+          if (!s.generic) continue;
+          s.generic = false; // the first break that was cut short is the one to explain
+          s.short = `Under ${AWARD.restHours} hrs since overtime`;
+          s.why = `You finished overtime on ${dayName(a.end.slice(0, 10))} at ${a.end.slice(11, 16)} and started again at ${n.start.slice(11, 16)} on ${dayName(n.start.slice(0, 10))}, only ${fmtH(gap)} later. After overtime you are entitled to a ${AWARD.restHours} hour break, and working before it is complete is paid at double time (225%) until you get one (cl 63.3(d)). ${cmp(s, AWARD.penalty)}.`;
+        }
+      }
+    }
     const bad = n.shifts.filter((s) => ms(s.start) < cutoff && below(s.rate, AWARD.penalty));
     if (bad.length) flag('warn', `${dayName(n.start.slice(0, 10))}: started ${fmtH((ms(n.start) - ms(a.end)) / H)} after overtime`,
       `After overtime you're entitled to a 10 hour break; starting sooner is paid at 225% of the minimum rate until released (cl 63.3(d)). ${cmp(bad[0], AWARD.penalty)}.`, bad[0]);
@@ -244,7 +258,6 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
   // Rates from the level named in the shift notes (Production and Support Levels 1-8, from 1 Jul 2026).
   if (eb.levelRate) {
     if (eb.below) flag('warn', 'Base rate below award', `Your shift notes say Level ${eb.level}, which is ${$(LEVEL_MIN[eb.level])}/h (cl 11.1) or ${$(eb.levelRate)}/h with the 25% casual loading, but ordinary hours were paid ${$(eb.paid)}/h. The checks use ${$(eb.levelRate)}/h.`);
-    else if (Math.abs(eb.rate - eb.header) > 0.02) flag('info', 'Rate taken from your shift notes', `Your shift notes say Level ${eb.level}: ${$(LEVEL_MIN[eb.level])}/h plus 25% casual loading is ${$(eb.levelRate)}/h, and ordinary hours were paid ${$(eb.rate)}/h. The payslip header still shows ${$(eb.header)}/h, so the checks use ${$(eb.rate)}/h.`);
   } else if (eb.raised) flag('info', 'Paid above the base rate shown', `Ordinary hours were paid ${$(eb.rate)}/h but the payslip header says ${$(eb.header)}/h. The checks use ${$(eb.rate)}/h.`);
 
   // Rate arithmetic and note totals.

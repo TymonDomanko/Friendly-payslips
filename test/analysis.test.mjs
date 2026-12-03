@@ -147,7 +147,12 @@ const l8 = parsePayslipText(readFileSync(new URL('./level8.txt', import.meta.url
 assert.equal(l8.baseRate, 37.96); assert.equal(l8.earnings[0].rate, 43.08);
 const r8 = analyse(l8, [l8]);
 assert.deepEqual(r8.flags.filter((f) => f.level === 'warn').map((f) => f.title), [], 'no false warnings on a correct Level 8 payslip');
-assert.ok(r8.flags.some((f) => f.title === 'Rate taken from your shift notes'));
+assert.ok(!r8.flags.some((f) => /shift notes|base rate shown/.test(f.title)), 'no rate note any more');
+// Friday ends in overtime at 23:00 and Saturday starts 07:30 (8.5h later): the Saturday double time is explained by the 10 hour break rule.
+const sat = r8.shifts.filter((s) => s.start.startsWith('2026-11-28'));
+assert.equal(sat.length, 3);
+for (const s of sat) { assert.equal(s.short, 'Under 10 hrs since overtime'); assert.match(s.why, /8\.5h later/); assert.match(s.why, /63\.3\(d\)/); }
+assert.ok(r8.shifts.filter((s) => s.start.startsWith('2026-11-29')).every((s) => s.short === 'Sunday rate'), 'Sunday keeps its own explanation');
 assert.ok(Math.abs(r8.rules.minRate - 34.46) < 0.01);
 // The same payslip with the Saturday overtime paid at the usual-rate multiple is underpaid against the $43.08 base and must be flagged.
 const l8bad = clone(l8); l8bad.earnings.find((e) => /Overtime x 2/.test(e.label)).rate = 75.92;
@@ -165,3 +170,39 @@ const nlLow = nolevel(l8); nlLow.earnings[0].rate = 30; assert.ok(Math.abs(analy
 const mixed = clone(l8); mixed.earnings[1].shifts[0].role = mixed.earnings[1].shifts[0].role.replace('Level 8', 'Level 5');
 assert.ok(!analyse(mixed, [mixed]).flags.some((f) => f.title === 'Base rate below award'));
 console.log('level 8 ok');
+
+// If that Saturday had NOT been paid at double time, the short turnaround after Friday's overtime is flagged as missing pay.
+const noRest = clone(l8); noRest.earnings.find((e) => /Overtime x 2/.test(e.label)).rate = 43.08;
+assert.ok(analyse(noRest, [noRest]).flags.some((f) => f.level === 'warn' && /started 8\.5h after overtime/.test(f.title)));
+console.log('rest break ok');
+// ---- every Production and Support level 1-8, checked the same way as Level 8 ----
+// Loaded rate = award minimum x 1.25. Real payslips confirm Level 5 ($37.96) and Level 8 ($43.08).
+const setLevelRates = (p, n, loaded) => {
+  const c = clone(p);
+  const r2 = (x) => Math.round(x * 100) / 100;
+  c.baseRate = loaded; c.loading = r2(loaded * 0.2);
+  for (const e of c.earnings) {
+    for (const sh of e.shifts || []) sh.role = String(sh.role).replace(/Level \d/, 'Level ' + n);
+    if (/ordinary/i.test(e.label)) e.rate = loaded;
+    else if (/x 1\.5/.test(e.label)) e.rate = r2(loaded * 1.5);
+    else if (/x 2\.0|Sunday/.test(e.label)) e.rate = r2(loaded * 2);
+  }
+  return c;
+};
+const LEVEL_MINS = { 1: 25.74, 2: 27.55, 3: 28.89, 4: 29.45, 5: 30.37, 6: 31.30, 7: 33.31, 8: 34.46 };
+for (const [n, min] of Object.entries(LEVEL_MINS)) {
+  const loaded = Math.round(min * 1.25 * 100) / 100;
+  for (const d of [-0.01, 0, 0.01]) { // a cent either way from rounding is fine
+    const p = setLevelRates(l8, n, Math.round((loaded + d) * 100) / 100);
+    const w = analyse(p, [p]).flags.filter((f) => f.level === 'warn').map((f) => f.title);
+    assert.deepEqual(w, [], `Level ${n} paid ${loaded + d}: no warnings`);
+  }
+  if (n > 1) { // paid the previous level's rate for this level's work
+    const prev = Math.round(LEVEL_MINS[n - 1] * 1.25 * 100) / 100;
+    const p = setLevelRates(l8, n, prev);
+    p.baseRate = prev;
+    const bad = clone(p); for (const e of bad.earnings) for (const sh of e.shifts || []) sh.role = String(sh.role).replace(/Level \d/, 'Level ' + n);
+    assert.ok(analyse(bad, [bad]).flags.some((f) => f.level === 'warn' && f.title === 'Base rate below award'), `Level ${n} paid at Level ${n - 1} rate is flagged`);
+  }
+}
+console.log('all levels ok');
