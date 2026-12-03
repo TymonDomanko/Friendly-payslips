@@ -10,6 +10,7 @@
 // expected rate used here is the higher of the two. Guideline minimum engagement is 4 hours (award 3).
 // It also adds a $21.20 meal allowance and late-night transport reimbursement.
 import { shiftsOf } from './parser.js';
+import { defaultMap, THROUGH } from './holidays.js';
 
 export const AWARD = {
   dailyHours: 8, tier1Hours: 2, weeklyHours: 38, weekTier1Hours: 4,
@@ -74,7 +75,7 @@ function earlyHours(start, end) {
   return tot / H;
 }
 
-export function analyse(ps, all = [ps]) {
+export function analyse(ps, all = [ps], hol = defaultMap()) {
   const shifts = shiftsOf(ps).map((s) => ({ ...s, kind: kindOf(s), why: null, flags: [] }));
   const flags = [];
   const flag = (level, title, detail, sh) => { const f = { level, title, detail }; flags.push(f); if (sh) sh.flags.push(f); };
@@ -104,6 +105,7 @@ export function analyse(ps, all = [ps]) {
     ss.sort((a, b) => a.start.localeCompare(b.start));
     let ord = 0, ot15 = 0;
     for (const s of ss) {
+      const hn = hol.get(s.start.slice(0, 10));
       if (s.kind === 'ordinary') ord += s.hours;
       else if (s.kind === 'ot15') {
         const weekly = cumBefore.get(s) >= AWARD.weeklyHours - 0.26 && ord < AWARD.dailyHours - 0.26;
@@ -123,12 +125,14 @@ export function analyse(ps, all = [ps]) {
         s.why = `Public holiday (cl 21.5(b)): casuals get 225% of the minimum rate with a 4 hour minimum. ${cmp(s, AWARD.penalty)}.`;
       } else if (s.kind === 'saturday') s.why = 'Saturday: the award has no extra rate for Saturday for this role, so this comes from your agreement.';
 
-      // Pay below the award minimum for the kind of work.
-      const need = { ot15: AWARD.ot1, ot2: AWARD.ot2, sunday: AWARD.penalty, night: AWARD.penalty, holiday: AWARD.penalty }[s.kind];
+      if (hn) s.why = `Public holiday (${hn}): all time worked is paid at double time with a 4 hour minimum (Carriageworks guidelines; award cl 21.5(b) is 225% of the minimum rate). ${cmp(s, AWARD.penalty)}.`;
+
+      // Pay below the expected rate for the kind of work (anything on a public holiday is double time).
+      const need = hn ? AWARD.penalty : { ot15: AWARD.ot1, ot2: AWARD.ot2, sunday: AWARD.penalty, night: AWARD.penalty, holiday: AWARD.penalty }[s.kind];
       if (need && below(s.rate, need)) flag('warn', `${dayName(d)} ${s.start.slice(11, 16)}: below expected rate`, `${s.type}: ${cmp(s, need)}.`, s);
     }
 
-    if (ord > AWARD.dailyHours + EPS) {
+    if (ord > AWARD.dailyHours + EPS && !hol.has(d)) {
       const ordShifts = ss.filter((s) => s.kind === 'ordinary');
       const rate = ordShifts[ordShifts.length - 1].rate;
       const excess = ord - AWARD.dailyHours, h1 = Math.min(AWARD.tier1Hours, excess), h2 = excess - h1;
@@ -163,9 +167,20 @@ export function analyse(ps, all = [ps]) {
     else if (h < GUIDE.minDayHours - EPS) flag('info', `${dayName(d)}: only ${fmtH(h)} worked`, 'Carriageworks engages casuals for a minimum of 4 consecutive hours (the award minimum is 3). Check you were paid 4 hours.');
   }
 
-  // Sunday: minimum 4 hours when starting work on a Sunday (not when continuing from Saturday).
-  for (const b of blk) if (dow(b.start) === 0 && b.hours < AWARD.sundayMinHours - EPS) {
-    flag('warn', `${dayName(b.start.slice(0, 10))}: ${fmtH(b.hours)} on a Sunday`, 'A casual who starts work on a Sunday gets a minimum payment of 4 hours (cl 63.4(b)). Check you were paid 4 hours.', b.shifts[0]);
+  // Minimum payment of 4 hours on a Sunday (when starting work on the Sunday, not continuing from Saturday)
+  // and on a public holiday. Judged on the day's total across blocks, so a meal break doesn't trigger it.
+  const startedOn = new Map(); // date -> { hours, first shift } for blocks that start that day
+  for (const b of blk) {
+    const d = b.start.slice(0, 10), e = startedOn.get(d) || { hours: 0, shift: b.shifts[0] };
+    e.hours += b.hours; startedOn.set(d, e);
+  }
+  for (const [d, e] of startedOn) {
+    const hn = hol.get(d);
+    if (hn) {
+      if (e.hours < GUIDE.minDayHours - EPS) flag('warn', `${dayName(d)}: ${fmtH(e.hours)} on ${hn}`, 'Work on a public holiday has a minimum payment of 4 hours (Carriageworks guidelines; award cl 21.5(b)). Check you were paid 4 hours.', e.shift);
+    } else if (dow(d) === 0 && e.hours < AWARD.sundayMinHours - EPS) {
+      flag('warn', `${dayName(d)}: ${fmtH(e.hours)} on a Sunday`, 'A casual who starts work on a Sunday gets a minimum payment of 4 hours (cl 63.4(b)). Check you were paid 4 hours.', e.shift);
+    }
   }
 
   // Midnight to 7am must be at the 225% rate.
@@ -208,6 +223,8 @@ export function analyse(ps, all = [ps]) {
       flag('info', `${dayName(b.start.slice(0, 10))}: late-night transport`, `This shift ${late ? 'finished after 11:30pm' : 'started before 7am'}. Carriageworks reimburses public transport for these; claim with a receipt within one month (by ${dm(by.toISOString().slice(0, 10))}).`);
     }
   }
+
+  if (ps.periodEnd > THROUGH) flag('info', 'Public holidays not checked', `The built-in NSW holiday list ends ${THROUGH.slice(8, 10)}/${THROUGH.slice(5, 7)}/${THROUGH.slice(0, 4)}. Add holidays after that under Holidays.`);
 
   // Base rate vs award minimum (Level 5 only, after the 1 Jul 2026 increase).
   const level = (shifts.map((s) => (s.role || '').match(/Level\s*(\d)/i)).find(Boolean) || [])[1];
