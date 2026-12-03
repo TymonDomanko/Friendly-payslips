@@ -345,10 +345,14 @@ async function restore(file) {
   } catch { toast("That file isn't a Friendly Payslips backup"); }
 }
 
+function basisBlock(rules, n) {
+  if (!n || !rules.applies) return '';
+  return `<p class="mute sm">Checked against the ${esc(rules.basis)}. Pay above these is fine. A flag means worth a look, not definitely wrong. Public holidays use the NSW list under Holidays.</p>
+    <details class="card sm"><summary>Not checked automatically</summary><ul><li><b>Meal allowance for back-to-back performances ($21.20):</b> payable when you work two performances back to back, unless a meal is provided. The payslip doesn't say what the shifts were, so check this yourself.</li><li><b>Recording allowance ($158.21):</b> paid once per production when you work on a recording.</li><li><b>Higher duties</b> are only checked when your shift notes name more than one level.</li><li><b>Expenses</b> (such as transport) must be authorised in advance and claimed with receipts (contract cl 6.1).</li></ul></details>`;
+}
+
 function checksCard(flags, n, rules, id) {
   if (!n) return '';
-  const basis = `<p class="mute sm">Checked against the ${esc(rules.basis)}. Pay above these is fine. A flag means worth a look, not definitely wrong. Public holidays use the NSW list under Holidays.</p>
-    <details class="card sm"><summary>Not checked automatically</summary><ul><li><b>Meal allowance for back-to-back performances ($21.20):</b> payable when you work two performances back to back, unless a meal is provided. The payslip doesn't say what the shifts were, so check this yourself.</li><li><b>Recording allowance ($158.21):</b> paid once per production when you work on a recording.</li><li><b>Higher duties</b> are only checked when your shift notes name more than one level.</li><li><b>Expenses</b> (such as transport) must be authorised in advance and claimed with receipts (contract cl 6.1).</li></ul></details>`;
   if (!rules.applies) return `<div class="card sm mute">Overtime checks only cover casual staff under the Live Performance Award, so this payslip wasn't checked.</div>`;
   const checked = new Set(loadChecked()[id] || []);
   const warnFlags = flags.filter((f) => f.level === 'warn');
@@ -356,7 +360,7 @@ function checksCard(flags, n, rules, id) {
   const card = (f) => { const c = checked.has(f.title); return `<div class="card flag ${f.level}${c ? ' done' : ''}"><b>${c ? '✓' : f.level === 'warn' ? '⚠' : 'ℹ'} ${esc(f.title)}</b><div class="sm">${esc(f.detail)}</div><button class="btn ghost chk" data-t="${esc(f.title)}">${c ? 'Undo checked' : 'Mark as checked'}</button></div>`; };
   const ok = warns ? '' : warnFlags.length ? `<div class="card sm"><b>✓ Everything flagged is marked as checked.</b></div>` : `<div class="card sm"><b>✓ Nothing looks off.</b> Hours, overtime, Sunday and midnight-7am rates all meet the guidelines.</div>`;
   const head = warns ? `${warns} thing${warns > 1 ? 's' : ''} to check` : flags.length ? 'Notes' : '';
-  return `${ok}${head ? `<h2>${head}</h2>` : ''}${flags.map(card).join('')}${basis}`;
+  return `${ok}${head ? `<h2>${head}</h2>` : ''}${flags.map(card).join('')}`;
 }
 
 // A ready-to-send message about the flagged items that haven't been marked as checked.
@@ -510,6 +514,7 @@ function viewDetail(id) {
     <div class="seg"><button data-m="day" class="${mode === 'day' ? 'on' : ''}">By day</button><button data-m="type" class="${mode === 'type' ? 'on' : ''}">By pay type</button></div>
     ${body}
     <p class="mute sm">Per-shift pay is hours × rate, so it may differ from the payslip by a few cents.</p>
+    ${basisBlock(rules, shifts.length)}
     <button class="btn ghost danger" id="del">Remove this payslip</button>`;
   document.querySelectorAll('.chk').forEach((b) => (b.onclick = () => { toggleChecked(p.id, b.dataset.t); const y = window.scrollY; viewDetail(id); window.scrollTo(0, y); }));
   document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { mode = b.dataset.m; viewDetail(id); }));
