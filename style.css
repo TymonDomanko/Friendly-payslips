@@ -123,3 +123,5 @@ main,.top{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16p
 .flag .chk{margin-top:8px;padding:6px 12px;font-size:14px}
 .flag.done{opacity:.65}.flag.done b{color:var(--good)}
 .checkedline{color:var(--good);font-weight:600;margin-top:4px}
+.chk-list{margin:6px 0;padding-left:18px}
+#pqtext{width:100%;box-sizing:border-box;margin:6px 0;font:inherit;font-size:14px}

@@ -1,6 +1,8 @@
-import { parsePayslipText, validate, shiftsOf, friendlyType, effectiveBase } from './parser.js';
+import { parsePayslipText, validate, diagnose, shiftsOf, friendlyType, effectiveBase } from './parser.js';
 import { analyse, blocks } from './analysis.js';
 import { holidayMap, BUILTIN, SOURCE, THROUGH } from './holidays.js';
+
+const DAY = 86400000;
 
 const $ = (s) => document.querySelector(s);
 const app = $('#app');
@@ -29,6 +31,17 @@ function toggleChecked(id, title) {
   if (!cur.delete(title)) cur.add(title);
   if (cur.size) c[id] = [...cur]; else delete c[id];
   saveChecked(c);
+}
+const BKEY = 'friendly-payslips.backup.v1'; // { last: ISO time of the latest backup/restore, since: when the first payslip was saved, snooze: ISO time }
+const loadB = () => { try { const b = JSON.parse(localStorage.getItem(BKEY)); return b && typeof b === 'object' ? b : {}; } catch { return {}; } };
+const saveB = (b) => localStorage.setItem(BKEY, JSON.stringify(b));
+function backupDue() {
+  if (!load().length) return null;
+  const b = loadB(), now = Date.now();
+  if (!b.since && !b.last) { saveB({ ...b, since: new Date().toISOString() }); return null; }
+  if (b.snooze && now < Date.parse(b.snooze)) return null;
+  const ref = Date.parse(b.last || b.since);
+  return now - ref > 30 * DAY ? { never: !b.last, days: Math.floor((now - ref) / DAY) } : null;
 }
 try { localStorage.removeItem('friendly-payslips.roster.v1'); } catch {} // clear any roster saved by an earlier version
 const hols = () => holidayMap(loadHol());
@@ -98,14 +111,27 @@ export async function pdfToText(buf) {
   return out.join('\n');
 }
 
+// The latest import failure, shown as a card with a report that can be copied (checks only, never payslip text).
+let lastFail = null;
+function fail(name, stage, summary, checks) {
+  lastFail = { name, stage, summary, checks, report: `Friendly Payslips import report\nFile type: PDF payslip\nProblem: ${summary}\n${checks ? checks.map((c) => `${c.ok ? 'OK ' : 'MISSING'} ${c.label}`).join('\n') + '\n' : ''}Browser: ${navigator.userAgent}\nNo payslip text is included in this report.` };
+  const e = new Error(`Couldn't read ${name}: ${summary}`); e.reported = true; return e;
+}
 async function importPdfBuffer(buf, name) {
-  const text = await pdfToText(buf);
+  let text;
+  try { text = await pdfToText(buf); }
+  catch (e) { throw fail(name, 'open', "the PDF couldn't be opened. It may be damaged, password protected, or not a PDF.", null); }
   return importText(text, name);
 }
 function importText(text, name = 'payslip') {
   const ps = parsePayslipText(text);
   const problems = validate(ps);
-  if (problems.length) throw new Error(`Couldn't read ${name}: ${problems.join(', ')}.`);
+  if (problems.length) {
+    const d = diagnose(text, ps);
+    const why = !d.checks[0].ok ? 'the PDF has no readable text. It may be a scan or photo; use the paste option instead.' : `not found: ${problems.join(', ')}. This doesn't look like an Employment Hero payslip, or the layout is new.`;
+    throw fail(name, 'parse', why, d.checks);
+  }
+  lastFail = null;
   addPayslip(ps);
   return ps;
 }
@@ -116,6 +142,7 @@ async function importFiles(files) {
     try { last = await importPdfBuffer(await f.arrayBuffer(), f.name); ok++; }
     catch (e) { console.error(e); toast(e.message || 'Could not read that file'); }
   }
+  if (!ok && lastFail && (location.hash || '#/') === '#/') render();
   if (ok) { toast(`Added ${ok} payslip${ok > 1 ? 's' : ''}`); location.hash = ok === 1 && last ? '#/p/' + encodeURIComponent(last.id) : '#/'; render(); }
 }
 
@@ -229,6 +256,27 @@ function setupCard(hasPayslips) {
   return `<details class="card"${isIOS && !hasPayslips ? ' open' : ''}><summary>${isIOS ? 'Using an iPhone' : 'Share straight from Employment Hero'}</summary>${isIOS ? ios : android}${isIOS ? '' : '<p class="sm mute">On iPhone: save the PDF to Files and choose it here.</p>'}</details>`;
 }
 
+function failCard() {
+  if (!lastFail) return '';
+  const f = lastFail;
+  return `<div class="card flag warn"><b>⚠ Couldn't read ${esc(f.name)}</b><div class="sm">${esc(f.summary)}</div>
+    ${f.checks ? `<ul class="sm chk-list">${f.checks.map((c) => `<li>${c.ok ? '✓' : '✗'} ${esc(c.label)}</li>`).join('')}</ul>` : ''}
+    <div class="sm mute">If it should have worked, copy the report and send it to whoever looks after this app. It lists what was found and contains no payslip text.</div>
+    <button class="btn ghost" id="cpfail">Copy report</button> <button class="btn ghost" id="dismissfail">Dismiss</button></div>`;
+}
+function holidayWarn() {
+  const left = Math.floor((Date.parse(THROUGH + 'T00:00:00') - Date.now()) / DAY);
+  if (left > 90) return '';
+  const y = Number(THROUGH.slice(0, 4)) + 1;
+  return `<div class="card flag warn"><b>⚠ ${left < 0 ? 'The NSW public holiday list has run out' : `The NSW public holiday list ends in ${left} day${left === 1 ? '' : 's'}`}</b><div class="sm">${left < 0 ? 'Work on holidays after ' + esc(THROUGH.slice(8, 10) + '/' + THROUGH.slice(5, 7) + '/' + THROUGH.slice(0, 4)) + ' is not being checked for double time.' : 'After that date holiday pay is no longer checked.'} Add ${y} holidays under <a href="#/holidays">Holidays</a> until the app is updated.</div></div>`;
+}
+function backupWarn() {
+  const d = backupDue();
+  if (!d) return '';
+  return `<div class="card flag info"><b>💾 Time to back up</b><div class="sm">${d.never ? `You haven't backed up since you started (${d.days} days ago).` : `Your last backup was ${d.days} days ago.`} Payslips live only on this device, so a backup file protects them if the browser data is cleared.</div>
+    <button class="btn" id="bk2">Back up now</button> <button class="btn ghost" id="snz">Remind me in a week</button></div>`;
+}
+
 function viewList() {
   const stored = load();
   const list = sorted(stored);
@@ -238,7 +286,7 @@ function viewList() {
     ${w ? `<div class="sm warnline">⚠ ${w} thing${w > 1 ? 's' : ''} to check</div>` : done ? '<div class="sm checkedline">✓ Checked</div>' : ''}
   </a>`; }).join('');
   app.innerHTML = `
-    ${installCard()}
+    ${installCard()}${holidayWarn()}${backupWarn()}${failCard()}
     <div class="drop" id="drop"><p><b>Share a payslip PDF here</b><br><span class="mute sm">From Employment Hero tap <b>Share</b> and pick Friendly Payslips, or choose a file.</span></p>
       <button class="btn" id="pick">Choose payslip PDF</button>
       <details><summary>PDF not working? Paste the text instead</summary>
@@ -252,9 +300,13 @@ function viewList() {
   $('#pick').onclick = () => $('#file').click();
   const inst = $('#install');
   if (inst) inst.onclick = async () => { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); };
-  $('#pastego').onclick = () => { try { const p = importText($('#paste').value); toast('Added payslip'); location.hash = '#/p/' + encodeURIComponent(p.id); } catch (e) { toast(e.message); } };
+  $('#pastego').onclick = () => { try { const p = importText($('#paste').value, 'the pasted text'); toast('Added payslip'); location.hash = '#/p/' + encodeURIComponent(p.id); } catch (e) { toast(e.message); render(); } };
   $('#howto').onclick = (e) => { e.preventDefault(); tour(); };
   $('#bk').onclick = backup;
+  const b2 = $('#bk2'); if (b2) b2.onclick = backup;
+  const sz = $('#snz'); if (sz) sz.onclick = () => { saveB({ ...loadB(), snooze: new Date(Date.now() + 7 * DAY).toISOString() }); render(); };
+  const cf = $('#cpfail'); if (cf) cf.onclick = async () => { try { await navigator.clipboard.writeText(lastFail.report); toast('Report copied'); } catch { prompt('Copy this report:', lastFail.report); } };
+  const df = $('#dismissfail'); if (df) df.onclick = () => { lastFail = null; render(); };
   $('#rs').onclick = () => $('#restore').click();
   const drop = $('#drop');
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
@@ -266,7 +318,7 @@ async function backup() {
   const list = load();
   if (!list.length) return toast('Nothing to back up yet');
   const blob = new Blob([JSON.stringify({ app: 'friendly-payslips', version: 1, payslips: list, holidays: loadHol(), checked: loadChecked() }, null, 1)], { type: 'application/json' });
-  if (await saveBlob(blob, `payslips-backup-${new Date().toISOString().slice(0, 10)}.json`)) toast(`Backed up ${list.length} payslip${list.length > 1 ? 's' : ''}`);
+  if (await saveBlob(blob, `payslips-backup-${new Date().toISOString().slice(0, 10)}.json`)) { saveB({ ...loadB(), last: new Date().toISOString(), snooze: null }); render(); toast(`Backed up ${list.length} payslip${list.length > 1 ? 's' : ''}`); }
 }
 
 async function restore(file) {
@@ -287,6 +339,7 @@ async function restore(file) {
       const cur = loadHol();
       saveHol({ added: [...cur.added.filter((a) => !data.holidays.added.some((b) => b.date === a.date)), ...data.holidays.added.filter((b) => b && b.date)], removed: [...new Set([...cur.removed, ...data.holidays.removed])] });
     }
+    saveB({ ...loadB(), last: new Date().toISOString(), snooze: null });
     toast(`Restored ${good.length} payslip${good.length > 1 ? 's' : ''}`);
     render();
   } catch { toast("That file isn't a Friendly Payslips backup"); }
@@ -294,7 +347,8 @@ async function restore(file) {
 
 function checksCard(flags, n, rules, id) {
   if (!n) return '';
-  const basis = `<p class="mute sm">Checked against the ${esc(rules.basis)}. Pay above these is fine. A flag means worth a look, not definitely wrong. Public holidays use the NSW list under Holidays.</p>`;
+  const basis = `<p class="mute sm">Checked against the ${esc(rules.basis)}. Pay above these is fine. A flag means worth a look, not definitely wrong. Public holidays use the NSW list under Holidays.</p>
+    <details class="card sm"><summary>Not checked automatically</summary><ul><li><b>Meal allowance for back-to-back performances ($21.20):</b> payable when you work two performances back to back, unless a meal is provided. The payslip doesn't say what the shifts were, so check this yourself.</li><li><b>Recording allowance ($158.21):</b> paid once per production when you work on a recording.</li><li><b>Higher duties</b> are only checked when your shift notes name more than one level.</li><li><b>Expenses</b> (such as transport) must be authorised in advance and claimed with receipts (contract cl 6.1).</li></ul></details>`;
   if (!rules.applies) return `<div class="card sm mute">Overtime checks only cover casual staff under the Live Performance Award, so this payslip wasn't checked.</div>`;
   const checked = new Set(loadChecked()[id] || []);
   const warnFlags = flags.filter((f) => f.level === 'warn');
@@ -303,6 +357,59 @@ function checksCard(flags, n, rules, id) {
   const ok = warns ? '' : warnFlags.length ? `<div class="card sm"><b>✓ Everything flagged is marked as checked.</b></div>` : `<div class="card sm"><b>✓ Nothing looks off.</b> Hours, overtime, Sunday and midnight-7am rates all meet the guidelines.</div>`;
   const head = warns ? `${warns} thing${warns > 1 ? 's' : ''} to check` : flags.length ? 'Notes' : '';
   return `${ok}${head ? `<h2>${head}</h2>` : ''}${flags.map(card).join('')}${basis}`;
+}
+
+// A ready-to-send message about the flagged items that haven't been marked as checked.
+function payrollMessage(p, flags) {
+  const items = flags.filter((f) => f.level === 'warn' && !isChecked(p.id, f.title));
+  if (!items.length) return '';
+  const first = (t) => { const s = t.match(/^.*?[.!?](?=\s|$)/); return (s ? s[0] : t).slice(0, 260); };
+  const owed = items.reduce((t, f) => t + (f.owed || 0), 0);
+  return `Hi, I'd like to query my pay for the period ${dShort(p.periodStart)} to ${dShort(p.periodEnd)}${p.datePaid ? ` (paid ${dShort(p.datePaid)})` : ''}. Could you please check the following?\n\n`
+    + items.map((f, i) => `${i + 1}. ${f.title}${f.owed ? ` (about ${$$(f.owed)})` : ''}\n   ${first(f.detail)}`).join('\n')
+    + (owed > 0 ? `\n\nMy rough estimate of the difference is about ${$$(owed)} before tax, though it may be more or less once you check the roster.` : '')
+    + `\n\nThanks, I'm happy to send the payslip if that helps.`;
+}
+function payrollCard(p, flags, rules) {
+  if (!rules.applies) return '';
+  const msg = payrollMessage(p, flags);
+  if (!msg) return '';
+  return `<details class="card" id="pq"><summary><b>Query for payroll</b> <span class="mute sm">ready-to-send message</span></summary>
+    <p class="mute sm">Covers the flagged items you haven't marked as checked. Read it before sending. Estimates are rough.</p>
+    <textarea id="pqtext" readonly rows="10">${esc(msg)}</textarea>
+    <button class="btn" id="pqcopy">Copy message</button> ${navigator.share ? '<button class="btn ghost" id="pqshare">Share…</button>' : ''}</details>`;
+}
+
+// ---------- summary ----------
+const fyOf = (iso) => { const y = Number(iso.slice(0, 4)), m = Number(iso.slice(5, 7)); return m >= 7 ? y + 1 : y; }; // Australian financial year, named by the year it ends
+let fySel = null;
+function viewSummary() {
+  const list = load().filter((p) => (p.datePaid || p.periodEnd));
+  const when = (p) => p.datePaid || p.periodEnd;
+  const years = [...new Set(list.map((p) => fyOf(when(p))))].sort((a, b) => b - a);
+  if (!years.length) { app.innerHTML = '<h1>Summary</h1><div class="empty">Add some payslips to see totals.</div>'; return; }
+  if (!years.includes(fySel)) fySel = years[0];
+  const ps = list.filter((p) => fyOf(when(p)) === fySel).sort((a, b) => when(a).localeCompare(when(b)));
+  const sum = (f) => ps.reduce((t, p) => t + (f(p) || 0), 0);
+  const tax = (p) => p.taxes.reduce((a, t) => a + t.amount, 0);
+  const sup = (p) => p.supers.reduce((a, t) => a + t.amount, 0) || p.superPaid;
+  const months = new Map();
+  for (const p of ps) { const k = when(p).slice(0, 7); (months.get(k) || months.set(k, []).get(k)).push(p); }
+  const mrow = ([k, a]) => `<tr><td>${esc(new Date(k + '-01T00:00:00').toLocaleDateString('en-AU', { month: 'short', year: 'numeric' }))} <span class="mute sm">(${a.length})</span></td><td class="r num">${hrs(a.reduce((t, p) => t + (p.hoursPaid || 0), 0))}</td><td class="r num">${$$(a.reduce((t, p) => t + (p.gross || 0), 0))}</td><td class="r num">${$$(a.reduce((t, p) => t + tax(p), 0))}</td><td class="r num">${$$(a.reduce((t, p) => t + (p.net || 0), 0))}</td></tr>`;
+  app.innerHTML = `<h1>Summary</h1>
+    <div class="seg">${years.map((y) => `<button data-y="${y}" class="${y === fySel ? 'on' : ''}">FY ${y - 1}–${String(y).slice(2)}</button>`).join('')}</div>
+    <p class="mute sm">1 July ${fySel - 1} to 30 June ${fySel}, by the date each payslip was paid. Only payslips added to this app are counted (${ps.length} so far), so this may not be your full-year total.</p>
+    <div class="stats">
+      <div class="stat net"><b>${$$(sum((p) => p.net))}</b><span>Take-home</span></div>
+      <div class="stat"><b>${$$(sum((p) => p.gross))}</b><span>Gross</span></div>
+      <div class="stat"><b>${hrs(sum((p) => p.hoursPaid))}</b><span>Hours</span></div>
+      <div class="stat"><b>${$$(sum(tax))}</b><span>Tax (PAYG)</span></div>
+      <div class="stat"><b>${$$(sum(sup))}</b><span>Super</span></div>
+    </div>
+    <div class="card"><table><tr><th>Month</th><th class="r">Hours</th><th class="r">Gross</th><th class="r">Tax</th><th class="r">Net</th></tr>${[...months].map(mrow).join('')}
+      <tr class="tot"><td>Total</td><td class="r num">${hrs(sum((p) => p.hoursPaid))}</td><td class="r num">${$$(sum((p) => p.gross))}</td><td class="r num">${$$(sum(tax))}</td><td class="r num">${$$(sum((p) => p.net))}</td></tr></table></div>
+    <p class="mute sm">These are your payslip figures, not a tax return. Your end-of-year income statement from the ATO is the official total.</p>`;
+  app.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { fySel = Number(b.dataset.y); viewSummary(); }));
 }
 
 function viewPrivacy() {
@@ -321,7 +428,7 @@ function viewPrivacy() {
     <div class="card priv"><h3>What the site host can see</h3>
       <p>The app is a set of static files on GitHub Pages. Like any website, GitHub can see ordinary visit information such as your IP address and which files were loaded. It cannot see your payslips because they never leave this device.</p></div>
     <div class="card priv"><h3>What is stored on this device</h3><ul>
-      <li>Your payslips (${n} now), which flagged items you marked as checked, and any edits to the holiday list.</li>
+      <li>Your payslips (${n} now), which flagged items you marked as checked, any edits to the holiday list, and when you last backed up (for the monthly reminder).</li>
       <li>A shared PDF waits briefly in a temporary cache after you use Share on Android, and is deleted as soon as it is read.</li>
       <li>The app asks the browser to keep this data so it isn't cleared when storage runs low. Browsers may decline.</li>
       <li>Anyone who can unlock this device and open the app can read your payslips.</li></ul></div>
@@ -331,11 +438,11 @@ function viewPrivacy() {
       <li>The optional iPhone Shortcut briefly puts payslip text in the address bar. The app removes it from the address bar and history straight away.</li>
       <li>On a shared computer, clear the data below when you finish.</li></ul></div>
     <div class="card priv"><h3>Delete everything</h3>
-      <p>Removes all payslips, checked marks, holiday edits and the first-time walkthrough flag from this device. This can't be undone, so back up first if you want a copy.</p>
+      <p>Removes all payslips, checked marks, holiday edits, the backup reminder and the first-time walkthrough flag from this device. This can't be undone, so back up first if you want a copy.</p>
       <button class="btn ghost danger" id="wipe">Delete all data from this device</button></div>`;
   $('#wipe').onclick = async () => {
     if (!confirm('Delete all payslips and settings from this device? This cannot be undone.')) return;
-    [KEY, HKEY, CKEY, TOUR_KEY].forEach((k) => localStorage.removeItem(k));
+    [KEY, HKEY, CKEY, TOUR_KEY, BKEY].forEach((k) => localStorage.removeItem(k));
     try { await caches.delete('shared-inbox'); } catch {}
     toast('All data deleted');
     location.hash = '#/';
@@ -353,7 +460,7 @@ function viewHolidays() {
     return `<div class="card row hol${off ? ' off' : ''}"><div><b>${esc(h.name)}</b><div class="mute sm">${esc(dt(h.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}${h.builtin ? '' : ' · added by you'}${off ? ' · turned off' : ''}</div></div>
       <button class="btn ghost" data-d="${esc(h.date)}" data-b="${h.builtin ? 1 : 0}">${h.builtin ? (off ? 'Turn on' : 'Turn off') : 'Remove'}</button></div>`;
   };
-  app.innerHTML = `<h1>NSW public holidays</h1>
+  app.innerHTML = `${holidayWarn()}<h1>NSW public holidays</h1>
     <p class="mute sm">Work on a public holiday is checked for double time and a 4 hour minimum. Source: ${esc(SOURCE)}. The built-in list covers up to ${esc(THROUGH.slice(0, 4))}; later years need adding by hand.</p>
     <div class="card"><b>Add a holiday</b><div class="mute sm">For a local or one-off public holiday declared in your area.</div>
       <form id="hf" class="hform"><input type="date" id="hd" required><input type="text" id="hn" placeholder="Name (optional)"><button class="btn" type="submit">Add</button></form></div>
@@ -399,13 +506,16 @@ function viewDetail(id) {
       <div class="stat"><b>${$$(sup)}</b><span>Super</span></div>
     </div>
     ${p.baseRate ? (() => { const b = effectiveBase(p); return `<div class="card sm">Base rate <b>${$$(b.rate)}/h</b>${b.loading ? ` (incl. ${$$(b.loading)} casual loading)` : ''}${b.level && Math.abs(b.rate - b.header) > 0.02 ? `, from the Level ${esc(b.level)} in your shift notes (the payslip header shows ${$$(b.header)}/h)` : b.raised ? `, the rate your ordinary hours were paid (the payslip header shows ${$$(b.header)}/h)` : ''}. Overtime and penalty rates are shown as multiples of this.</div>`; })() : ''}
-    ${checksCard(flags, shifts.length, rules, p.id)}
+    ${checksCard(flags, shifts.length, rules, p.id)}${payrollCard(p, flags, rules)}
     <div class="seg"><button data-m="day" class="${mode === 'day' ? 'on' : ''}">By day</button><button data-m="type" class="${mode === 'type' ? 'on' : ''}">By pay type</button></div>
     ${body}
     <p class="mute sm">Per-shift pay is hours × rate, so it may differ from the payslip by a few cents.</p>
     <button class="btn ghost danger" id="del">Remove this payslip</button>`;
   document.querySelectorAll('.chk').forEach((b) => (b.onclick = () => { toggleChecked(p.id, b.dataset.t); const y = window.scrollY; viewDetail(id); window.scrollTo(0, y); }));
   document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => { mode = b.dataset.m; viewDetail(id); }));
+  const pc = $('#pqcopy');
+  if (pc) pc.onclick = async () => { const t = $('#pqtext'); try { await navigator.clipboard.writeText(t.value); toast('Message copied'); } catch { t.select(); toast('Select and copy the message'); } };
+  const ps2 = $('#pqshare'); if (ps2) ps2.onclick = () => navigator.share({ text: $('#pqtext').value }).catch(() => {});
   $('#prt').onclick = () => window.print();
   $('#del').onclick = () => { if (confirm('Remove this payslip from this device?')) { save(load().filter((x) => x.id !== id)); location.hash = '#/'; } };
 }
@@ -489,10 +599,11 @@ function tour(start = 0) {
 function render() {
   if ((location.hash || '').startsWith('#/import')) return importFromHash(location.hash);
   const h = location.hash || '#/';
-  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (h.startsWith('#/shifts') ? 'shifts' : h.startsWith('#/holidays') ? 'holidays' : 'payslips')));
+  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (h.startsWith('#/shifts') ? 'shifts' : h.startsWith('#/summary') ? 'summary' : h.startsWith('#/holidays') ? 'holidays' : 'payslips')));
   window.scrollTo(0, 0);
   if (h.startsWith('#/p/')) viewDetail(decodeURIComponent(h.slice(4)));
   else if (h.startsWith('#/shifts')) viewShifts();
+  else if (h.startsWith('#/summary')) viewSummary();
   else if (h.startsWith('#/holidays')) viewHolidays();
   else if (h.startsWith('#/privacy')) viewPrivacy();
   else {

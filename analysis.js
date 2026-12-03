@@ -80,7 +80,7 @@ function earlyHours(start, end) {
 export function analyse(ps, all = [ps], hol = defaultMap()) {
   const shifts = shiftsOf(ps).map((s) => ({ ...s, kind: kindOf(s), why: null, flags: [] }));
   const flags = [];
-  const flag = (level, title, detail, sh) => { const f = { level, title, detail }; flags.push(f); if (sh) sh.flags.push(f); };
+  const flag = (level, title, detail, sh, owed) => { const f = { level, title, detail }; if (owed > 0.005) f.owed = Math.round(owed * 100) / 100; flags.push(f); if (sh) sh.flags.push(f); };
 
   const eb = effectiveBase(ps), baseRate = eb.rate;
   const minRate = baseRate ? (eb.loading ? baseRate - eb.loading : baseRate / 1.25) : null; // award "minimum hourly rate"
@@ -146,7 +146,7 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
 
       // Pay below the expected rate for the kind of work (anything on a public holiday is double time).
       const need = hn ? AWARD.penalty : { ot15: AWARD.ot1, ot2: AWARD.ot2, sunday: AWARD.penalty, night: AWARD.penalty, holiday: AWARD.penalty }[s.kind];
-      if (need && below(s.rate, need)) flag('warn', `${dayName(d)} ${s.start.slice(11, 16)}: below expected rate`, `${s.type}: ${cmp(s, need)}.`, s);
+      if (need && below(s.rate, need)) flag('warn', `${dayName(d)} ${s.start.slice(11, 16)}: below expected rate`, `${s.type}: ${cmp(s, need)}.`, s, s.hours * (floor(need) - s.rate));
     }
 
     if (ord > AWARD.dailyHours + EPS && !hol.has(d)) {
@@ -155,7 +155,7 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
       const excess = ord - AWARD.dailyHours, h1 = Math.min(AWARD.tier1Hours, excess), h2 = excess - h1;
       const est = minRate ? h1 * (floor(AWARD.ot1) - rate) + h2 * (floor(AWARD.ot2) - rate) : null;
       flag('warn', `${dayName(d)}: ${fmtH(ord)} paid at ordinary rate`,
-        `Over 8 ordinary hours in a day is overtime for casuals (cl 63.2(b)): time and a half for the first 2 hours, then double time (Carriageworks guidelines; the award minimum is 175% then 225% of the unloaded rate). About ${fmtH(excess)} should have been overtime${est > 0 ? `, roughly ${$(est)} more before tax` : ''}.`, ordShifts[ordShifts.length - 1]);
+        `Over 8 ordinary hours in a day is overtime for casuals (cl 63.2(b)): time and a half for the first 2 hours, then double time (Carriageworks guidelines; the award minimum is 175% then 225% of the unloaded rate). About ${fmtH(excess)} should have been overtime${est > 0 ? `, roughly ${$(est)} more before tax` : ''}.`, ordShifts[ordShifts.length - 1], est);
     }
     if (ot15 > AWARD.tier1Hours + EPS) {
       flag('warn', `${dayName(d)}: ${fmtH(ot15)} at ×1.5`, 'Daily overtime steps up to 225% of the minimum rate after the first 2 hours (cl 63.2(b)(ii)).', [...ss].reverse().find((s) => s.kind === 'ot15'));
@@ -205,7 +205,7 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
     const eh = earlyHours(s.start, s.end);
     if (eh > EPS && s.kind !== 'night' && below(s.rate, AWARD.penalty)) {
       flag('warn', `${dayName(s.start.slice(0, 10))} ${s.start.slice(11, 16)}: ${fmtH(eh)} between midnight and 7am`,
-        `Work between 12 midnight and 7am is paid 225% of the minimum rate for casuals (cl 63.3(c)). ${cmp(s, AWARD.penalty)}.`, s);
+        `Work between 12 midnight and 7am is paid 225% of the minimum rate for casuals (cl 63.3(c)). ${cmp(s, AWARD.penalty)}.`, s, eh * (floor(AWARD.penalty) - s.rate));
     }
   }
 
@@ -229,7 +229,7 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
     }
     const bad = n.shifts.filter((s) => ms(s.start) < cutoff && below(s.rate, AWARD.penalty));
     if (bad.length) flag('warn', `${dayName(n.start.slice(0, 10))}: started ${fmtH((ms(n.start) - ms(a.end)) / H)} after overtime`,
-      `After overtime you're entitled to a 10 hour break; starting sooner is paid at 225% of the minimum rate until released (cl 63.3(d)). ${cmp(bad[0], AWARD.penalty)}.`, bad[0]);
+      `After overtime you're entitled to a 10 hour break; starting sooner is paid at 225% of the minimum rate until released (cl 63.3(d)). ${cmp(bad[0], AWARD.penalty)}.`, bad[0], bad.reduce((t, s) => t + s.hours * (floor(AWARD.penalty) - s.rate), 0));
   }
 
   // Meal allowance: worked between 00:00 and 08:00 and continuing past 08:00, unless starting at or after 05:00.
@@ -255,9 +255,28 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
 
   if (ps.periodEnd > THROUGH) flag('info', 'Public holidays not checked', `The built-in NSW holiday list ends ${THROUGH.slice(8, 10)}/${THROUGH.slice(5, 7)}/${THROUGH.slice(0, 4)}. Add holidays after that under Holidays.`);
 
+  // Higher duties (Carriageworks guidelines): work at a higher level for more than 4 hours in a day is paid at the higher rate for ALL
+  // work that day; otherwise the higher rate applies to the actual time. Only checked when the notes name more than one level, since a
+  // single named level already sets the base rate above.
+  const lvOf = (s) => { const m = /Level\s*(\d)/i.exec(s.role || ''); return m && LEVEL_MIN[m[1]] ? Number(m[1]) : null; };
+  if (new Set(shifts.map(lvOf).filter(Boolean)).size > 1 && ps.periodEnd >= LEVEL_FROM) {
+    for (const [d, ss] of byDay(shifts)) {
+      const lv = ss.map(lvOf); if (lv.some((l) => !l)) continue;
+      const top = Math.max(...lv); if (top === Math.min(...lv)) continue;
+      const topHours = ss.filter((s, i) => lv[i] === top).reduce((t, s) => t + s.hours, 0);
+      const allDay = topHours > 4 + EPS;
+      let owed = 0, n = 0;
+      ss.forEach((s, i) => {
+        const want = Math.round(LEVEL_MIN[allDay ? top : lv[i]] * 1.25 * 100) / 100;
+        if (s.kind === 'ordinary' && s.rate != null && s.rate < want - 0.011) { owed += s.hours * (want - s.rate); n++; }
+      });
+      if (n) flag('warn', `${dayName(d)}: higher duties not paid`, `Your shift notes show Level ${top} work for ${fmtH(topHours)} that day alongside lower-level work. ${allDay ? 'More than 4 hours of higher-level work means the higher rate applies to all work that day' : 'Up to 4 hours, the higher rate applies to the time actually worked at that level'} (Carriageworks guidelines, Higher Duties). Some ordinary hours were paid below the Level ${allDay ? top : 'of their shift'} rate of ${$(Math.round(LEVEL_MIN[top] * 1.25 * 100) / 100)}/h.`, null, owed);
+    }
+  }
+
   // Rates from the level named in the shift notes (Production and Support Levels 1-8, from 1 Jul 2026).
   if (eb.levelRate) {
-    if (eb.below) flag('warn', 'Base rate below award', `Your shift notes say Level ${eb.level}, which is ${$(LEVEL_MIN[eb.level])}/h (cl 11.1) or ${$(eb.levelRate)}/h with the 25% casual loading, but ordinary hours were paid ${$(eb.paid)}/h. The checks use ${$(eb.levelRate)}/h.`);
+    if (eb.below) flag('warn', 'Base rate below award', `Your shift notes say Level ${eb.level}, which is ${$(LEVEL_MIN[eb.level])}/h (cl 11.1) or ${$(eb.levelRate)}/h with the 25% casual loading, but ordinary hours were paid ${$(eb.paid)}/h. The checks use ${$(eb.levelRate)}/h.`, null, ps.earnings.filter((e) => /ordinary/i.test(e.label) && e.rate).reduce((t, e) => t + (e.hours || 0) * (eb.levelRate - e.rate), 0));
   } else if (eb.raised) flag('info', 'Paid above the base rate shown', `Ordinary hours were paid ${$(eb.rate)}/h but the payslip header says ${$(eb.header)}/h. The checks use ${$(eb.rate)}/h.`);
 
   // Rate arithmetic and note totals.

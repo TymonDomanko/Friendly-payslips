@@ -117,6 +117,19 @@ export function parsePayslipText(text) {
   return ps;
 }
 
+// What was and wasn't found in the text, so an import failure can say which part failed. Contains no payslip text, only yes/no results.
+export function diagnose(text, ps) {
+  const t = text || '';
+  const checks = [
+    ['Text in the PDF', t.replace(/\s/g, '').length > 80],
+    ['"Period Starting" / "Period Ending" dates', !!(ps && ps.periodStart && ps.periodEnd)],
+    ['Earnings lines', !!(ps && ps.earnings && ps.earnings.length)],
+    ['Shift notes with times', !!(ps && ps.earnings && ps.earnings.some((e) => e.shifts && e.shifts.length))],
+    ['Gross, net and base rate', !!(ps && ps.gross != null && ps.net != null && ps.baseRate)],
+  ].map(([label, ok]) => ({ label, ok }));
+  return { checks, chars: t.length, lines: t.split(/\n/).length };
+}
+
 export function validate(ps) {
   const problems = [];
   if (!ps.periodStart || !ps.periodEnd) problems.push('pay period not found');
