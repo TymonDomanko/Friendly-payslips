@@ -604,7 +604,7 @@ function tour(start = 0) {
 function render() {
   if ((location.hash || '').startsWith('#/import')) return importFromHash(location.hash);
   const h = location.hash || '#/';
-  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (h.startsWith('#/shifts') ? 'shifts' : h.startsWith('#/summary') ? 'summary' : h.startsWith('#/holidays') ? 'holidays' : 'payslips')));
+  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (h.startsWith('#/shifts') ? 'shifts' : h.startsWith('#/privacy') ? 'privacy' : h.startsWith('#/summary') ? 'summary' : h.startsWith('#/holidays') ? 'holidays' : 'payslips')));
   window.scrollTo(0, 0);
   if (h.startsWith('#/p/')) viewDetail(decodeURIComponent(h.slice(4)));
   else if (h.startsWith('#/shifts')) viewShifts();
@@ -620,6 +620,18 @@ function render() {
 $('#file').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };
 $('#restore').onchange = (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; };
 window.addEventListener('hashchange', render);
+
+// Burger menu
+const menu = $('#tabs'), menuBtn = $('#menubtn');
+const setMenu = (open) => { menu.hidden = !open; menuBtn.setAttribute('aria-expanded', String(open)); };
+menuBtn.onclick = (e) => { e.stopPropagation(); setMenu(menu.hidden); };
+menu.addEventListener('click', (e) => {
+  const a = e.target.closest('a'); if (!a) return;
+  setMenu(false);
+  if (a.dataset.act === 'tour') { e.preventDefault(); tour(); }
+});
+document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) setMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { setMenu(false); menuBtn.focus(); } });
 
 // Desktop: drop a PDF anywhere on the window, paste with Ctrl/Cmd+V, arrow keys between payslips.
 let dragDepth = 0;

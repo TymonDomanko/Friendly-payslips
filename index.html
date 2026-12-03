@@ -18,11 +18,14 @@
 <body>
 <header class="top">
   <a class="brand" href="#/">Friendly Payslips</a>
-  <nav id="tabs">
-    <a href="#/" data-tab="payslips">Payslips</a>
-    <a href="#/shifts" data-tab="shifts">All shifts</a>
-    <a href="#/summary" data-tab="summary">Summary</a>
-    <a href="#/holidays" data-tab="holidays">Holidays</a>
+  <button id="menubtn" class="menubtn" aria-label="Menu" aria-expanded="false" aria-controls="tabs"><span></span><span></span><span></span></button>
+  <nav id="tabs" hidden>
+    <a href="#/" data-tab="payslips"><i>📄</i>Payslips</a>
+    <a href="#/summary" data-tab="summary"><i>📊</i>Summary</a>
+    <a href="#/shifts" data-tab="shifts"><i>🕒</i>All shifts</a>
+    <a href="#" data-act="tour"><i>❓</i>How it works</a>
+    <a href="#/privacy" data-tab="privacy"><i>🔒</i>Privacy</a>
+    <a href="#/holidays" data-tab="holidays"><i>🎉</i>Holidays</a>
   </nav>
 </header>
 <main id="app"></main>
