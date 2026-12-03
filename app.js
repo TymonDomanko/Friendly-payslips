@@ -138,13 +138,42 @@ function viewList() {
         <textarea id="paste" placeholder="Select all on the payslip preview, copy and paste here"></textarea>
         <button class="btn ghost" id="pastego">Read pasted text</button></details></div>
     ${items || '<div class="empty">No payslips yet.</div>'}
+    <div class="card"><div class="row"><div><b>Backup</b><div class="mute sm">Save all payslips to a file, or restore them on another device.</div></div>
+      <span style="display:flex;gap:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore</button></span></div></div>
     <p class="privacy">Everything stays on this device. Payslips are read in your browser and never uploaded.</p>`;
   $('#pick').onclick = () => $('#file').click();
   $('#pastego').onclick = () => { try { const p = importText($('#paste').value); toast('Added payslip'); location.hash = '#/p/' + encodeURIComponent(p.id); } catch (e) { toast(e.message); } };
+  $('#bk').onclick = backup;
+  $('#rs').onclick = () => $('#restore').click();
   const drop = $('#drop');
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); importFiles([...e.dataTransfer.files]); };
+}
+
+function backup() {
+  const list = load();
+  if (!list.length) return toast('Nothing to back up yet');
+  const blob = new Blob([JSON.stringify({ app: 'friendly-payslips', version: 1, payslips: list }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `payslips-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  toast(`Backed up ${list.length} payslip${list.length > 1 ? 's' : ''}`);
+}
+
+async function restore(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    const incoming = data && data.app === 'friendly-payslips' && Array.isArray(data.payslips) ? data.payslips : null;
+    if (!incoming) throw new Error('not a backup');
+    const good = incoming.filter((p) => p && p.id && p.periodStart && p.periodEnd && Array.isArray(p.earnings) && Array.isArray(p.taxes) && Array.isArray(p.supers));
+    if (!good.length) throw new Error('no payslips');
+    const ids = new Set(good.map((p) => p.id));
+    save([...load().filter((p) => !ids.has(p.id)), ...good]);
+    toast(`Restored ${good.length} payslip${good.length > 1 ? 's' : ''}`);
+    render();
+  } catch { toast("That file isn't a Friendly Payslips backup"); }
 }
 
 let mode = 'day';
@@ -208,6 +237,7 @@ function render() {
 }
 
 $('#file').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };
+$('#restore').onchange = (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; };
 window.addEventListener('hashchange', render);
 window.__app = { importText, render, pdfToText };
 
