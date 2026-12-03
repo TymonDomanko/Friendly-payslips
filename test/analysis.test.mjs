@@ -147,7 +147,12 @@ const l8 = parsePayslipText(readFileSync(new URL('./level8.txt', import.meta.url
 assert.equal(l8.baseRate, 37.96); assert.equal(l8.earnings[0].rate, 43.08);
 const r8 = analyse(l8, [l8]);
 assert.deepEqual(r8.flags.filter((f) => f.level === 'warn').map((f) => f.title), [], 'no false warnings on a correct Level 8 payslip');
-assert.ok(r8.flags.some((f) => f.title === 'Rate taken from your shift notes'));
+assert.ok(!r8.flags.some((f) => /shift notes|base rate shown/.test(f.title)), 'no rate note any more');
+// Friday ends in overtime at 23:00 and Saturday starts 07:30 (8.5h later): the Saturday double time is explained by the 10 hour break rule.
+const sat = r8.shifts.filter((s) => s.start.startsWith('2026-11-28'));
+assert.equal(sat.length, 3);
+for (const s of sat) { assert.equal(s.short, 'Under 10 hrs since overtime'); assert.match(s.why, /8\.5h later/); assert.match(s.why, /63\.3\(d\)/); }
+assert.ok(r8.shifts.filter((s) => s.start.startsWith('2026-11-29')).every((s) => s.short === 'Sunday rate'), 'Sunday keeps its own explanation');
 assert.ok(Math.abs(r8.rules.minRate - 34.46) < 0.01);
 // The same payslip with the Saturday overtime paid at the usual-rate multiple is underpaid against the $43.08 base and must be flagged.
 const l8bad = clone(l8); l8bad.earnings.find((e) => /Overtime x 2/.test(e.label)).rate = 75.92;
@@ -165,3 +170,8 @@ const nlLow = nolevel(l8); nlLow.earnings[0].rate = 30; assert.ok(Math.abs(analy
 const mixed = clone(l8); mixed.earnings[1].shifts[0].role = mixed.earnings[1].shifts[0].role.replace('Level 8', 'Level 5');
 assert.ok(!analyse(mixed, [mixed]).flags.some((f) => f.title === 'Base rate below award'));
 console.log('level 8 ok');
+
+// If that Saturday had NOT been paid at double time, the short turnaround after Friday's overtime is flagged as missing pay.
+const noRest = clone(l8); noRest.earnings.find((e) => /Overtime x 2/.test(e.label)).rate = 43.08;
+assert.ok(analyse(noRest, [noRest]).flags.some((f) => f.level === 'warn' && /started 8\.5h after overtime/.test(f.title)));
+console.log('rest break ok');
