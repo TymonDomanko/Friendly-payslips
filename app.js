@@ -128,12 +128,18 @@ function badge(s) {
   return `<span class="badge ${cls}">${esc(txt)}${m != null && !/Ordinary/i.test(txt) && !/x\s*\d/i.test(txt) ? ' ×' + (Math.round(m * 100) / 100) : ''}</span>`;
 }
 
+// Short label that expands to the full explanation when tapped.
+function whyBlock(s) {
+  if (!s.why) return '';
+  return `<details class="why"><summary>${esc(s.short || 'Why this rate')}</summary><div class="whyfull">${esc(s.why)}</div></details>`;
+}
+
 function shiftRow(s, showDate) {
   return `<div class="shift">
     <div class="t">${showDate ? esc(dShort(s.start)) + ' · ' : ''}${hm(s.start)} – ${hm(s.end)}${s.end.slice(0, 10) !== s.start.slice(0, 10) ? ' <span class="mute sm">(+1 day)</span>' : ''}${badge(s)}</div>
     <div class="pay num">${$$(s.pay)}</div>
     <div class="meta">${hrs(s.hours)} @ ${$$(s.rate)}/h · ${esc(s.code)}${s.role ? ' · ' + esc(s.role.split(' - ')[0]) : ''}</div>
-    ${s.why ? `<div class="why">${esc(s.why)}</div>` : ''}
+    ${whyBlock(s)}
     ${(s.flags || []).map((f) => `<div class="why warn">⚠ ${esc(f.title)}</div>`).join('')}
   </div>`;
 }
@@ -148,7 +154,7 @@ function overnightRow(b) {
   const seg = (s) => `<div class="seg-row">
     <span>${s.start.slice(0, 10) !== b.start.slice(0, 10) ? `<b>${esc(wd(s.start))}</b> ` : ''}${hm(s.start)} – ${hm(s.end)}${badge(s)}</span>
     <span class="num mute">${hrs(s.hours)} @ ${$$(s.rate)} · ${$$(s.pay)}</span>
-    ${s.why ? `<div class="why">${esc(s.why)}</div>` : ''}
+    ${whyBlock(s)}
     ${(s.flags || []).map((f) => `<div class="why warn">⚠ ${esc(f.title)}</div>`).join('')}
   </div>`;
   return `<div class="shift overnight">

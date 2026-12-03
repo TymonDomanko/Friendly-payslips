@@ -70,3 +70,11 @@ input,textarea,select{font-size:16px}
 .btn{white-space:nowrap}
 .row.backup{flex-wrap:wrap}
 .row.backup>div{flex:1 1 200px}
+
+details.why{padding:0}
+details.why summary{list-style:none;cursor:pointer;padding:6px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:32px}
+details.why summary::-webkit-details-marker{display:none}
+details.why summary::before{content:'ⓘ';margin-right:6px;color:var(--brand)}
+details.why summary::after{content:'›';margin-left:auto;font-size:18px;color:var(--mute);transition:transform .15s}
+details.why[open] summary::after{transform:rotate(90deg)}
+.whyfull{padding:0 10px 8px 10px}

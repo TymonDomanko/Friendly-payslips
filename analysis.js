@@ -114,17 +114,23 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
           : near(ord, AWARD.dailyHours, 0.26)
             ? `Daily overtime (cl 63.2(b)): you'd worked ${fmtH(ord)} of ordinary time that day, and a casual working more than 8 is paid 175% of the minimum rate for the first 2 hours. ${cmp(s, AWARD.ot1)}.`
             : `Paid as overtime after only ${fmtH(ord)} of ordinary time that day. The award starts daily overtime after 8 hours, so this may come from your agreement or a break rule (cl 63.3(d)).`;
+        s.short = weekly ? `Over ${AWARD.weeklyHours} hrs this week` : near(ord, AWARD.dailyHours, 0.26) ? `Worked over ${AWARD.dailyHours} hrs` : `Overtime after only ${fmtH(ord)}`;
         ot15 += s.hours;
       } else if (s.kind === 'ot2') {
+        s.short = 'Over 2h of overtime';
         s.why = `Daily overtime beyond the first 2 hours (cl 63.2(b)(ii)): 225% of the minimum rate. ${cmp(s, AWARD.ot2)}.`;
       } else if (s.kind === 'sunday') {
+        s.short = 'Sunday rate';
         s.why = `Sunday work (cl 63.4(b)): a casual who starts on a Sunday is paid 225% of the minimum rate for all time worked, overtime included, with a 4 hour minimum. ${cmp(s, AWARD.penalty)}.`;
       } else if (s.kind === 'night') {
+        s.short = 'Midnight–7am rate';
         s.why = `Midnight to 7am work (cl 63.3(c)): 225% of the minimum rate for casuals. ${cmp(s, AWARD.penalty)}.`;
       } else if (s.kind === 'holiday') {
+        s.short = 'Public holiday rate';
         s.why = `Public holiday (cl 21.5(b)): casuals get 225% of the minimum rate with a 4 hour minimum. ${cmp(s, AWARD.penalty)}.`;
-      } else if (s.kind === 'saturday') s.why = 'Saturday: the award has no extra rate for Saturday for this role, so this comes from your agreement.';
+      } else if (s.kind === 'saturday') { s.short = 'Saturday rate'; s.why = 'Saturday: the award has no extra rate for Saturday for this role, so this comes from your agreement.'; }
 
+      if (hn) s.short = `Public holiday: ${hn}`;
       if (hn) s.why = `Public holiday (${hn}): all time worked is paid at double time with a 4 hour minimum (Carriageworks guidelines; award cl 21.5(b) is 225% of the minimum rate). ${cmp(s, AWARD.penalty)}.`;
 
       // Pay below the expected rate for the kind of work (anything on a public holiday is double time).
