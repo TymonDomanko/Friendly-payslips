@@ -175,3 +175,34 @@ console.log('level 8 ok');
 const noRest = clone(l8); noRest.earnings.find((e) => /Overtime x 2/.test(e.label)).rate = 43.08;
 assert.ok(analyse(noRest, [noRest]).flags.some((f) => f.level === 'warn' && /started 8\.5h after overtime/.test(f.title)));
 console.log('rest break ok');
+// ---- every Production and Support level 1-8, checked the same way as Level 8 ----
+// Loaded rate = award minimum x 1.25. Real payslips confirm Level 5 ($37.96) and Level 8 ($43.08).
+const setLevelRates = (p, n, loaded) => {
+  const c = clone(p);
+  const r2 = (x) => Math.round(x * 100) / 100;
+  c.baseRate = loaded; c.loading = r2(loaded * 0.2);
+  for (const e of c.earnings) {
+    for (const sh of e.shifts || []) sh.role = String(sh.role).replace(/Level \d/, 'Level ' + n);
+    if (/ordinary/i.test(e.label)) e.rate = loaded;
+    else if (/x 1\.5/.test(e.label)) e.rate = r2(loaded * 1.5);
+    else if (/x 2\.0|Sunday/.test(e.label)) e.rate = r2(loaded * 2);
+  }
+  return c;
+};
+const LEVEL_MINS = { 1: 25.74, 2: 27.55, 3: 28.89, 4: 29.45, 5: 30.37, 6: 31.30, 7: 33.31, 8: 34.46 };
+for (const [n, min] of Object.entries(LEVEL_MINS)) {
+  const loaded = Math.round(min * 1.25 * 100) / 100;
+  for (const d of [-0.01, 0, 0.01]) { // a cent either way from rounding is fine
+    const p = setLevelRates(l8, n, Math.round((loaded + d) * 100) / 100);
+    const w = analyse(p, [p]).flags.filter((f) => f.level === 'warn').map((f) => f.title);
+    assert.deepEqual(w, [], `Level ${n} paid ${loaded + d}: no warnings`);
+  }
+  if (n > 1) { // paid the previous level's rate for this level's work
+    const prev = Math.round(LEVEL_MINS[n - 1] * 1.25 * 100) / 100;
+    const p = setLevelRates(l8, n, prev);
+    p.baseRate = prev;
+    const bad = clone(p); for (const e of bad.earnings) for (const sh of e.shifts || []) sh.role = String(sh.role).replace(/Level \d/, 'Level ' + n);
+    assert.ok(analyse(bad, [bad]).flags.some((f) => f.level === 'warn' && f.title === 'Base rate below award'), `Level ${n} paid at Level ${n - 1} rate is flagged`);
+  }
+}
+console.log('all levels ok');
