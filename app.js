@@ -395,7 +395,6 @@ function viewDetail(id) {
       <div class="stat net"><b>${$$(p.net)}</b><span>Take-home</span></div>
       <div class="stat"><b>${$$(p.gross)}</b><span>Gross</span></div>
       <div class="stat"><b>${p.hoursPaid ?? '–'}</b><span>Hours</span></div>
-      <div class="stat"><b>${p.gross && p.hoursPaid ? $$(p.gross / p.hoursPaid) : '–'}</b><span>Avg / hour</span></div>
       <div class="stat"><b>${$$(tax)}</b><span>Tax (PAYG)</span></div>
       <div class="stat"><b>${$$(sup)}</b><span>Super</span></div>
     </div>

@@ -92,7 +92,7 @@ body.dragging::after{content:'Drop payslip PDF to add it';position:fixed;inset:1
 @media(min-width:700px){
   .plist,.days{display:grid;grid-template-columns:1fr 1fr;gap:0 14px;align-items:start}
   .plist .card,.days .card{margin-bottom:12px}
-  .stats{grid-template-columns:repeat(6,1fr)}
+  .stats{grid-template-columns:repeat(5,1fr)}
 }
 @media(min-width:900px){main{max-width:1080px;padding:24px}}
 
