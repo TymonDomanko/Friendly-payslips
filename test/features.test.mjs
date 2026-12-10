@@ -44,3 +44,23 @@ assert.equal(dbad.checks[1].ok, false);
 assert.ok(validate(bad).length);
 assert.ok(!JSON.stringify(dbad).includes('Some other document'), 'report holds no payslip text');
 console.log('features ok');
+
+// Dates without a leading zero (2/12/2026), and text after the closing bracket such as "MMB" (missed meal break).
+import { parseShift } from '../parser.js';
+const sh = parseShift('2/12/2026 - 16:00 to 16:30. MUS-GENERAL (Technician - LPA Level 5 - Casual) MMB');
+assert.equal(sh.start, '2026-12-02T16:00');
+assert.equal(sh.hours, 0.5);
+assert.equal(sh.role, 'Technician - LPA Level 5 - Casual');
+assert.equal(sh.tag, 'MMB');
+const unpadded = parsePayslipText(text.replace(/\b0(\d)\/(\d{2})\/2026/g, '$1/$2/2026').replace(/\/0(\d)\/2026/g, '/$1/2026'));
+assert.equal(unpadded.earnings.reduce((n, e) => n + e.shifts.length, 0), ps.earnings.reduce((n, e) => n + e.shifts.length, 0), 'every shift is read when dates have no leading zero');
+// A long stretch with a shift tagged MMB is explained and not flagged for a missed meal break.
+const mm = clone(ps);
+mm.earnings[0].shifts.find((x) => x.start === '2026-11-27T09:00').end = '2026-11-27T15:30';
+mm.earnings[0].shifts.find((x) => x.start === '2026-11-27T09:00').hours = 6.5;
+assert.ok(analyse(mm, [mm]).flags.some((f) => /without a meal break/.test(f.title)), 'long stretch is flagged');
+mm.earnings[0].shifts.find((x) => x.start === '2026-11-27T09:00').tag = 'MMB';
+const rm2 = analyse(mm, [mm]);
+assert.ok(!rm2.flags.some((f) => /without a meal break/.test(f.title)), 'MMB tag means it was paid');
+assert.equal(rm2.shifts.find((x) => x.start === '2026-11-27T09:00').short, 'Missed meal break');
+console.log('features 2 ok');

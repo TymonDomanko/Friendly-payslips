@@ -4,7 +4,7 @@
 const M = '(-?\\$?-?[\\d,]+\\.\\d{2})';
 const ROW4 = new RegExp(`^(.+?)\\s+([\\d,]+(?:\\.\\d+)?)\\s+${M}\\s+${M}\\s+${M}$`);
 const ROW2 = new RegExp(`^(.+?)\\s+${M}\\s+${M}$`);
-const SHIFT = /(\d{2}\/\d{2}\/\d{4})\s*-?\s*(\d{1,2}:\d{2})\s+to\s+(?:(\d{2}\/\d{2}\/\d{4})\s+)?(\d{1,2}:\d{2})\.?\s*(.*)$/;
+const SHIFT = /(\d{1,2}\/\d{1,2}\/\d{4})\s*-?\s*(\d{1,2}:\d{2})\s+to\s+(?:(\d{1,2}\/\d{1,2}\/\d{4})\s+)?(\d{1,2}:\d{2})\.?\s*(.*)$/;
 
 export const money = (s) => {
   if (s == null) return null;
@@ -12,7 +12,7 @@ export const money = (s) => {
   const n = parseFloat(String(s).replace(/[^\d.]/g, ''));
   return Number.isNaN(n) ? null : neg ? -n : n;
 };
-const isoDate = (dmy) => { const [d, m, y] = dmy.split('/'); return `${y}-${m}-${d}`; };
+const isoDate = (dmy) => { const [d, m, y] = dmy.split('/'); return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`; }; // days and months may have no leading zero (2/12/2026)
 const pad = (t) => (t.length === 4 ? '0' + t : t);
 const ms = (iso) => { const [d, t] = iso.split('T'); const [y, mo, da] = d.split('-').map(Number); const [h, mi] = t.split(':').map(Number); return Date.UTC(y, mo - 1, da, h, mi); };
 
@@ -30,9 +30,10 @@ export function parseShift(line) {
   const hours = (ms(end) - ms(start)) / 3600000;
   let detail = (m[5] || '').trim();
   let code = detail, role = '';
-  const p = detail.match(/^(\S+)\s*\((.*)\)\s*$/);
-  if (p) { code = p[1]; role = p[2]; }
-  return { start, end, hours, code, role };
+  const p = detail.match(/^(\S+)\s*\((.*)\)([^)]*)$/);
+  let tag = ''; // text after the closing bracket, e.g. "MMB" (missed meal break)
+  if (p) { code = p[1]; role = p[2]; tag = p[3].trim(); }
+  return { start, end, hours, code, role, tag };
 }
 
 // Some PDF text extractors (e.g. iPhone Shortcuts) put every table cell on its own line. Re-join a label with its
@@ -72,7 +73,7 @@ export function parsePayslipText(text) {
     earnings: [], taxes: [], deductions: [], supers: [],
   };
   for (const [k, label] of [['periodStart', 'Period Starting'], ['periodEnd', 'Period Ending'], ['datePaid', 'Date Paid']]) {
-    const d = grab(new RegExp(label + ':?\\s*(\\d{2}/\\d{2}/\\d{4})'));
+    const d = grab(new RegExp(label + ':?\\s*(\\d{1,2}/\\d{1,2}/\\d{4})'));
     ps[k] = d ? isoDate(d) : null;
   }
   const ai = lines.findIndex((l) => /ABN:?/.test(l));
@@ -92,7 +93,7 @@ export function parsePayslipText(text) {
     if (/^Pay Slip Components/i.test(line)) continue;
 
     if (section === 'earnings') {
-      const hasNotes = /^Notes:/i.test(line) || /^\d{2}\/\d{2}\/\d{4}/.test(line);
+      const hasNotes = /^Notes:/i.test(line) || /^\d{1,2}\/\d{1,2}\/\d{4}/.test(line);
       if (hasNotes && cur) {
         const sh = parseShift(line);
         if (sh) cur.shifts.push(sh);
