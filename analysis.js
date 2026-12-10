@@ -141,6 +141,10 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
         s.why = `Public holiday (cl 21.5(b)): casuals get 225% of the minimum rate with a 4 hour minimum. ${cmp(s, AWARD.penalty)}.`;
       } else if (s.kind === 'saturday') { s.short = 'Saturday rate'; s.why = 'Saturday: the award has no extra rate for Saturday for this role, so this comes from your agreement.'; }
 
+      if (/\bMMB\b|missed meal/i.test(s.tag || '')) {
+        s.generic = false; s.short = 'Missed meal break';
+        s.why = `Marked MMB (missed meal break) on your payslip. Casuals who work more than 5 hours without a 30 minute meal break are paid 225% of the minimum rate until they get one (cl 62.3(a)). ${cmp(s, AWARD.penalty)}.`;
+      }
       if (hn) s.short = `Public holiday: ${hn}`;
       if (hn) s.why = `Public holiday (${hn}): all time worked is paid at double time with a 4 hour minimum (Carriageworks guidelines; award cl 21.5(b) is 225% of the minimum rate). ${cmp(s, AWARD.penalty)}.`;
 
@@ -171,7 +175,7 @@ export function analyse(ps, all = [ps], hol = defaultMap()) {
 
   // Meal breaks: more than 5 continuous hours without a 30 minute break.
   const mealPaid = ps.earnings.some((e) => /meal/i.test(e.label));
-  for (const b of blk) if (b.hours > AWARD.mealAfterHours + EPS && !mealPaid && !b.shifts.every((s) => s.rate != null && s.rate >= minRate * AWARD.penalty - 0.011)) {
+  for (const b of blk) if (b.hours > AWARD.mealAfterHours + EPS && !mealPaid && !b.shifts.some((s) => /\bMMB\b|missed meal/i.test(s.tag || '')) && !b.shifts.every((s) => s.rate != null && s.rate >= minRate * AWARD.penalty - 0.011)) {
     flag('warn', `${dayName(b.start.slice(0, 10))}: ${fmtH(b.hours)} without a meal break`,
       `${b.start.slice(11, 16)} to ${b.end.slice(11, 16)} with no break of ${AWARD.mealBreakMin} minutes or more. Casuals working over 5 continuous hours without a meal break are paid 225% of the minimum rate for the missed break (cl 62.3(a)). No meal break payment is on this payslip.`, b.shifts[0]);
   }
